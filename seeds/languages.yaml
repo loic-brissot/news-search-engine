@@ -1,0 +1,17 @@
+# Language analyzer configuration for Postgres full-text search (D11, §1).
+# Adding a new supported language requires only editing this file and
+# seeds/publishers.yaml (no code changes).
+
+languages:
+  en:
+    base: english
+    unaccent: true
+    ts_config: english_unaccent
+  fr:
+    base: french
+    unaccent: true
+    ts_config: french_unaccent
+  de:
+    base: german
+    unaccent: true
+    ts_config: german_unaccent

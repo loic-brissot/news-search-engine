@@ -11,6 +11,7 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_NO_DEV=1 \
     PYTHONUNBUFFERED=1 \
+    NSE_SEEDS_DIR=/app/seeds \
     PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
@@ -19,8 +20,9 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-install-project --no-dev
 
-# Copy application source (including SQL migrations under src/nse/db/migrations) and install project.
+# Copy application source, SQL migrations, and seed configuration, then install project.
 COPY src ./src
+COPY seeds ./seeds
 RUN uv sync --frozen --no-dev
 
 # Run as an unprivileged user.

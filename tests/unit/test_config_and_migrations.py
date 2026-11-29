@@ -17,6 +17,7 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
         "NSE_ICEBERG_CATALOG_TYPE",
         "NSE_ICEBERG_SQL_URI",
         "NSE_ICEBERG_WAREHOUSE",
+        "NSE_SEEDS_DIR",
     ):
         monkeypatch.delenv(key, raising=False)
 
@@ -34,6 +35,9 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     assert settings.iceberg_catalog_type == "sql"
     assert settings.resolved_iceberg_sql_uri.startswith("sqlite:////")
     assert settings.resolved_iceberg_warehouse.startswith("file:///")
+    assert settings.seeds_dir.is_dir()
+    assert (settings.seeds_dir / "publishers.yaml").is_file()
+    assert (settings.seeds_dir / "languages.yaml").is_file()
 
 
 def test_settings_port_overrides_and_aws_mode(

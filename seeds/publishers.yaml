@@ -1,0 +1,16 @@
+# Curated RSS/Atom publisher seed list (D2).
+# M0 starts with BBC News; the full ~60-publisher en/fr/de seed is curated in M2.
+
+publishers:
+  - id: bbc-news
+    name: BBC News
+    lang: en
+    tier: 1
+    feeds:
+      - https://feeds.bbci.co.uk/news/rss.xml
+      - https://feeds.bbci.co.uk/news/world/rss.xml
+    article_hosts:
+      - www.bbc.co.uk
+      - www.bbc.com
+    article_path_allow:
+      - "^/news/"

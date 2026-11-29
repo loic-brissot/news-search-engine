@@ -9,6 +9,17 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _default_seeds_dir() -> Path:
+    """Locate the default seeds directory for both source checkouts and container images."""
+    repo_candidate = Path(__file__).resolve().parents[2] / "seeds"
+    if repo_candidate.is_dir():
+        return repo_candidate
+    cwd_candidate = Path.cwd() / "seeds"
+    if cwd_candidate.is_dir():
+        return cwd_candidate
+    return Path("seeds")
+
+
 class Settings(BaseSettings):
     """Application settings with defaults matching the local development stack."""
 
@@ -49,6 +60,9 @@ class Settings(BaseSettings):
     iceberg_sql_uri: str = Field(default="sqlite:///.local-stack/iceberg/catalog.db")
     iceberg_warehouse: str = Field(default=".local-stack/iceberg/warehouse")
     iceberg_namespace: str = Field(default="silver")
+
+    # Seed configuration
+    seeds_dir: Path = Field(default_factory=_default_seeds_dir)
 
     # API server
     api_host: str = Field(default="0.0.0.0")
