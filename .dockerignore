@@ -1,0 +1,15 @@
+.git
+.venv
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.local-stack
+.cache
+__pycache__
+*.py[cod]
+.env
+.env.*
+infra
+docs
+backlog
+tests

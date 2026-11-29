@@ -1,0 +1,129 @@
+"""Centralized runtime configuration loaded from environment variables."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings with defaults matching the local development stack."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="NSE_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Local port overrides (used when full URLs are not explicitly set)
+    pg_port: int = Field(default=5432)
+    moto_port: int = Field(default=5055)
+
+    # Postgres
+    database_url: str = Field(default="")
+
+    # AWS / moto
+    aws_endpoint_url: str | None = Field(default="__UNSET__")
+    aws_region: str = Field(default="eu-west-1")
+    aws_access_key_id: str = Field(default="testing")
+    aws_secret_access_key: str = Field(default="testing")
+
+    # S3 buckets
+    bronze_bucket: str = Field(default="nse-bronze")
+    staging_bucket: str = Field(default="nse-staging")
+    quarantine_bucket: str = Field(default="nse-quarantine")
+    lake_bucket: str = Field(default="nse-lake")
+
+    # SQS queues
+    queue_process: str = Field(default="nse-process")
+    queue_article_fetch: str = Field(default="nse-article-fetch")
+    queue_index_live: str = Field(default="nse-index-live")
+    queue_index_backfill: str = Field(default="nse-index-backfill")
+
+    # Iceberg catalog
+    iceberg_catalog_type: Literal["sql", "glue"] = Field(default="sql")
+    iceberg_sql_uri: str = Field(default="sqlite:///.local-stack/iceberg/catalog.db")
+    iceberg_warehouse: str = Field(default=".local-stack/iceberg/warehouse")
+    iceberg_namespace: str = Field(default="silver")
+
+    # API server
+    api_host: str = Field(default="0.0.0.0")
+    api_port: int = Field(default=8000)
+
+    @field_validator("aws_endpoint_url", mode="before")
+    @classmethod
+    def _normalize_endpoint_url(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip().lower() in {"", "none", "null"}:
+            return None
+        return value
+
+    @model_validator(mode="after")
+    def _apply_port_defaults(self) -> Settings:
+        if not self.database_url:
+            self.database_url = f"postgresql://nse:nse@localhost:{self.pg_port}/nse"
+        if self.aws_endpoint_url == "__UNSET__":
+            self.aws_endpoint_url = f"http://localhost:{self.moto_port}"
+        return self
+
+    @property
+    def all_buckets(self) -> tuple[str, ...]:
+        return (
+            self.bronze_bucket,
+            self.staging_bucket,
+            self.quarantine_bucket,
+            self.lake_bucket,
+        )
+
+    @property
+    def all_queues(self) -> tuple[str, ...]:
+        return (
+            self.queue_process,
+            self.queue_article_fetch,
+            self.queue_index_live,
+            self.queue_index_backfill,
+        )
+
+    @property
+    def iceberg_sqlite_path(self) -> Path | None:
+        """Return local filesystem path for a SQLite catalog URI, if applicable."""
+        prefix = "sqlite:///"
+        if not self.iceberg_sql_uri.startswith(prefix):
+            return None
+        raw_path = self.iceberg_sql_uri[len(prefix) :]
+        if not raw_path or raw_path == ":memory:":
+            return None
+        return Path(raw_path).resolve()
+
+    @property
+    def resolved_iceberg_sql_uri(self) -> str:
+        """Return an absolute SQLite URI when backed by a local file."""
+        sqlite_path = self.iceberg_sqlite_path
+        if sqlite_path is None:
+            return self.iceberg_sql_uri
+        return f"sqlite:///{sqlite_path}"
+
+    @property
+    def iceberg_warehouse_local_path(self) -> Path | None:
+        """Return local filesystem path for the Iceberg warehouse, if not remote."""
+        if self.iceberg_warehouse.startswith(("s3://", "s3a://")):
+            return None
+        if self.iceberg_warehouse.startswith("file://"):
+            return Path(self.iceberg_warehouse.removeprefix("file://")).resolve()
+        return Path(self.iceberg_warehouse).resolve()
+
+    @property
+    def resolved_iceberg_warehouse(self) -> str:
+        """Return a warehouse URI (`file:///...` locally or `s3://...` remotely)."""
+        local_path = self.iceberg_warehouse_local_path
+        if local_path is None:
+            return self.iceberg_warehouse
+        return f"file://{local_path}"
+
+
+def get_settings() -> Settings:
+    """Load settings from the current environment."""
+    return Settings()

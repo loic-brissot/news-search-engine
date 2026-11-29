@@ -1,0 +1,43 @@
+name: nse-local
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: nse
+      POSTGRES_PASSWORD: nse
+      POSTGRES_DB: nse
+    ports:
+      - "${NSE_PG_PORT:-5432}:5432"
+    volumes:
+      - nse_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nse -d nse"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  moto:
+    image: motoserver/moto:latest
+    ports:
+      - "${NSE_MOTO_PORT:-5055}:5000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/moto-api/')",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+volumes:
+  nse_pgdata:
+
+networks:
+  default:
+    name: nse-local

@@ -64,5 +64,12 @@ jobs:
           cache-dependency-glob: "uv.lock"
       - name: Install dependencies
         run: uv sync --frozen --all-groups
+      - name: Start local stack
+        run: make up
       - name: Run integration tests
         run: make test-integration
+      - name: Build single container image
+        run: docker compose -f deploy/compose.dev.yaml build
+      - name: Tear down local stack
+        if: always()
+        run: make down

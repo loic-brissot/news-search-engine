@@ -1,8 +1,20 @@
-.PHONY: setup lint test test-contracts test-integration check
+.PHONY: setup up down dev lint test test-contracts test-integration check
 
 setup:
 	uv sync --all-groups
 	uv run pre-commit install
+
+up:
+	docker compose -f deploy/compose.local.yaml up -d --wait
+	uv run python -m nse.local_stack
+
+down:
+	docker compose -f deploy/compose.dev.yaml down --remove-orphans 2>/dev/null || true
+	docker compose -f deploy/compose.local.yaml down -v --remove-orphans
+	rm -rf .local-stack/iceberg
+
+dev: up
+	docker compose -f deploy/compose.dev.yaml up -d --build --wait
 
 lint:
 	uv run ruff check .

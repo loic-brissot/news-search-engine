@@ -1,7 +1,7 @@
 ---
 id: TASK-2
 title: Local stack with Postgres, moto and a local Iceberg catalog
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-29T10:42:00Z'
 labels:
@@ -26,17 +26,17 @@ Integration tests and local development must run without AWS. CONTRIBUTING promi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `make up` starts Postgres 16 with the `pgvector` and `unaccent` extensions, a moto server and a filesystem Iceberg SQL catalog, all reporting healthy
-- [ ] #2 An integration test PUTs an object under a staging prefix in moto S3 and receives the S3 event notification in the matching SQS queue
-- [ ] #3 Numbered SQL migrations create the `ctl`, `serve` and `ops` schemas; applying them twice is a no-op
-- [ ] #4 One container image serves every service role, and `make dev` starts the services that exist so far against the local stack
-- [ ] #5 `make test-integration` provides fixtures for Postgres, S3, SQS and the Iceberg catalog that reset state between tests
+- [x] #1 `make up` starts Postgres 16 with the `pgvector` and `unaccent` extensions, a moto server and a filesystem Iceberg SQL catalog, all reporting healthy
+- [x] #2 An integration test PUTs an object under a staging prefix in moto S3 and receives the S3 event notification in the matching SQS queue
+- [x] #3 Numbered SQL migrations create the `ctl`, `serve` and `ops` schemas; applying them twice is a no-op
+- [x] #4 One container image serves every service role, and `make dev` starts the services that exist so far against the local stack
+- [x] #5 `make test-integration` provides fixtures for Postgres, S3, SQS and the Iceberg catalog that reset state between tests
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

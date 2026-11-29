@@ -1,0 +1,53 @@
+name: nse-dev
+
+x-nse-service: &nse-service
+  image: nse:local
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  environment:
+    NSE_DATABASE_URL: postgresql://nse:nse@postgres:5432/nse
+    NSE_AWS_ENDPOINT_URL: http://moto:5000
+    NSE_AWS_REGION: eu-west-1
+    NSE_AWS_ACCESS_KEY_ID: testing
+    NSE_AWS_SECRET_ACCESS_KEY: testing
+    NSE_ICEBERG_CATALOG_TYPE: sql
+    NSE_ICEBERG_SQL_URI: sqlite:////data/iceberg/catalog.db
+    NSE_ICEBERG_WAREHOUSE: file:///data/iceberg/warehouse
+  volumes:
+    - ../.local-stack/iceberg:/data/iceberg
+  networks:
+    - nse-local
+
+services:
+  migrate:
+    <<: *nse-service
+    command: ["migrate"]
+    restart: "no"
+
+  api:
+    <<: *nse-service
+    command: ["api"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${NSE_API_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+      start_period: 3s
+    restart: unless-stopped
+
+networks:
+  nse-local:
+    name: nse-local
+    external: true

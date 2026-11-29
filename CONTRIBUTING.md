@@ -29,6 +29,7 @@ fails fast if the session is expired.
 make setup     # uv sync, pre-commit hooks, download and export the e5 ONNX model
 make up        # local stack: Postgres + pgvector, moto (S3 + SQS), local Iceberg SQL catalog
 make dev       # all Compose services (workers + API + UI on http://localhost:8000) against the local stack
+make down      # tear down the local stack and dev services (resets local volumes and Iceberg catalog)
 ```
 
 # Branching & Pull Request Workflow
