@@ -1,4 +1,4 @@
-.PHONY: setup up down dev lint test test-contracts test-integration check
+.PHONY: setup up down dev lint test test-contracts test-integration generate-schemas check
 
 setup:
 	uv sync --all-groups
@@ -26,6 +26,9 @@ test:
 
 test-contracts:
 	uv run pytest tests/contracts
+
+generate-schemas:
+	uv run python -m nse.contracts.generate
 
 test-integration:
 	uv run pytest tests/integration

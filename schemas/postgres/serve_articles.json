@@ -1,0 +1,190 @@
+{
+  "columns": [
+    {
+      "name": "article_id",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "published_day",
+      "nullable": false,
+      "pg_type": "date"
+    },
+    {
+      "name": "version",
+      "nullable": false,
+      "pg_type": "bigint"
+    },
+    {
+      "name": "schema_version",
+      "nullable": false,
+      "pg_type": "integer"
+    },
+    {
+      "name": "raw_url",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "canonical_url",
+      "nullable": true,
+      "pg_type": "text"
+    },
+    {
+      "name": "url_host",
+      "nullable": true,
+      "pg_type": "text"
+    },
+    {
+      "name": "source_id",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "feed_guid",
+      "nullable": true,
+      "pg_type": "text"
+    },
+    {
+      "name": "categories",
+      "nullable": false,
+      "pg_type": "text[]"
+    },
+    {
+      "name": "lang",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "lang_confidence",
+      "nullable": false,
+      "pg_type": "double precision"
+    },
+    {
+      "name": "lang_source",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "title",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "summary",
+      "nullable": true,
+      "pg_type": "text"
+    },
+    {
+      "name": "summary_source",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "published_at",
+      "nullable": false,
+      "pg_type": "timestamptz"
+    },
+    {
+      "name": "published_at_source",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "updated_at",
+      "nullable": true,
+      "pg_type": "timestamptz"
+    },
+    {
+      "name": "first_seen_at",
+      "nullable": false,
+      "pg_type": "timestamptz"
+    },
+    {
+      "name": "fetched_at",
+      "nullable": true,
+      "pg_type": "timestamptz"
+    },
+    {
+      "name": "staged_at",
+      "nullable": false,
+      "pg_type": "timestamptz"
+    },
+    {
+      "name": "indexed_at",
+      "nullable": false,
+      "pg_type": "timestamptz"
+    },
+    {
+      "name": "content_hash",
+      "nullable": true,
+      "pg_type": "text"
+    },
+    {
+      "name": "content_quality",
+      "nullable": false,
+      "pg_type": "integer"
+    },
+    {
+      "name": "tdm_reserved",
+      "nullable": false,
+      "pg_type": "boolean"
+    },
+    {
+      "name": "ingest_path",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "bronze_pointer",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "feed_bronze_pointer",
+      "nullable": true,
+      "pg_type": "text"
+    },
+    {
+      "name": "embedding",
+      "nullable": false,
+      "pg_type": "halfvec(384)"
+    },
+    {
+      "name": "embedding_model",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "embedding_input",
+      "nullable": false,
+      "pg_type": "text"
+    },
+    {
+      "name": "search_tsv",
+      "nullable": false,
+      "pg_type": "tsvector"
+    },
+    {
+      "name": "duplicate_group_id",
+      "nullable": true,
+      "pg_type": "text"
+    },
+    {
+      "name": "pipeline_version",
+      "nullable": false,
+      "pg_type": "text"
+    }
+  ],
+  "partition_by": {
+    "column": "published_day",
+    "interval": "weekly",
+    "strategy": "range"
+  },
+  "primary_key": [
+    "article_id",
+    "published_day"
+  ],
+  "schema": "serve",
+  "table": "articles"
+}

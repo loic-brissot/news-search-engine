@@ -90,8 +90,8 @@ Runs `pytest tests/unit`. Network access is disabled (`pytest-socket`).
 make test-contracts
 ```
 
-- Pydantic contracts in `src/nse/contracts/` generate the staged-document JSON Schema, the Iceberg schemas and the expected Postgres columns. The test fails if any of them drifts.
-- Schema changes must be **additive and nullable**. The test compares against the last released schema snapshot in `schemas/`. A breaking change needs a new table version and a replay plan in the PR.
+- Pydantic contracts in `src/nse/contracts/` generate the staged-document JSON Schema, the Iceberg schemas and the expected Postgres columns. Run `make generate-schemas` after editing a contract model; the test fails if any committed artefact under `schemas/` drifts.
+- Schema changes must be **additive and nullable**. The test compares against the last released schema snapshot in `schemas/released/`. A breaking change needs a new table version and a replay plan in the PR.
 
 ## 4. Integration tests (required for pipeline, indexer, lake, or API changes)
 

@@ -1,0 +1,447 @@
+{
+  "$defs": {
+    "ContentQuality": {
+      "enum": [
+        1,
+        2,
+        3
+      ],
+      "type": "integer"
+    },
+    "EmbeddingInput": {
+      "enum": [
+        "title_summary",
+        "title_body",
+        "title_description",
+        "title"
+      ],
+      "type": "string"
+    },
+    "IngestPath": {
+      "enum": [
+        "live",
+        "backfill"
+      ],
+      "type": "string"
+    },
+    "LangSource": {
+      "enum": [
+        "detected",
+        "declared",
+        "seed"
+      ],
+      "type": "string"
+    },
+    "PublishedAtSource": {
+      "enum": [
+        "jsonld",
+        "html_meta",
+        "feed",
+        "warc_date",
+        "first_seen"
+      ],
+      "type": "string"
+    },
+    "StagedArticleDelete": {
+      "description": "Tombstone snapshot for identity collision merge (D7) or takedown (\u00a74.4).",
+      "properties": {
+        "article_id": {
+          "minLength": 1,
+          "title": "Article Id",
+          "type": "string"
+        },
+        "op": {
+          "const": "delete",
+          "default": "delete",
+          "title": "Op",
+          "type": "string"
+        },
+        "pipeline_version": {
+          "minLength": 1,
+          "title": "Pipeline Version",
+          "type": "string"
+        },
+        "published_day": {
+          "format": "date",
+          "title": "Published Day",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "schema_version": {
+          "default": 2,
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "staged_at": {
+          "format": "date-time",
+          "title": "Staged At",
+          "type": "string"
+        },
+        "superseded_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Superseded By"
+        },
+        "version": {
+          "exclusiveMinimum": 0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "article_id",
+        "version",
+        "published_day",
+        "staged_at",
+        "pipeline_version"
+      ],
+      "title": "StagedArticleDelete",
+      "type": "object"
+    },
+    "StagedArticleUpsert": {
+      "description": "Full write-once staged article snapshot written to S3 staging (\u00a74.1).",
+      "properties": {
+        "aliases": {
+          "items": {
+            "$ref": "#/$defs/UrlAliasInput"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "article_id": {
+          "minLength": 1,
+          "title": "Article Id",
+          "type": "string"
+        },
+        "body_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body Text"
+        },
+        "bronze_pointer": {
+          "minLength": 1,
+          "title": "Bronze Pointer",
+          "type": "string"
+        },
+        "canonical_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Canonical Url"
+        },
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Categories",
+          "type": "array"
+        },
+        "content_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Hash"
+        },
+        "content_quality": {
+          "$ref": "#/$defs/ContentQuality"
+        },
+        "embedding": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 384,
+          "minItems": 384,
+          "title": "Embedding",
+          "type": "array"
+        },
+        "embedding_input": {
+          "$ref": "#/$defs/EmbeddingInput"
+        },
+        "embedding_model": {
+          "minLength": 1,
+          "title": "Embedding Model",
+          "type": "string"
+        },
+        "feed_bronze_pointer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feed Bronze Pointer"
+        },
+        "feed_guid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feed Guid"
+        },
+        "fetched_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fetched At"
+        },
+        "first_seen_at": {
+          "format": "date-time",
+          "title": "First Seen At",
+          "type": "string"
+        },
+        "ingest_path": {
+          "$ref": "#/$defs/IngestPath"
+        },
+        "lang": {
+          "maxLength": 16,
+          "minLength": 2,
+          "title": "Lang",
+          "type": "string"
+        },
+        "lang_confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Lang Confidence",
+          "type": "number"
+        },
+        "lang_source": {
+          "$ref": "#/$defs/LangSource"
+        },
+        "op": {
+          "const": "upsert",
+          "default": "upsert",
+          "title": "Op",
+          "type": "string"
+        },
+        "pipeline_version": {
+          "minLength": 1,
+          "title": "Pipeline Version",
+          "type": "string"
+        },
+        "published_at": {
+          "format": "date-time",
+          "title": "Published At",
+          "type": "string"
+        },
+        "published_at_source": {
+          "$ref": "#/$defs/PublishedAtSource"
+        },
+        "published_day": {
+          "format": "date",
+          "title": "Published Day",
+          "type": "string"
+        },
+        "raw_url": {
+          "minLength": 1,
+          "title": "Raw Url",
+          "type": "string"
+        },
+        "schema_version": {
+          "default": 2,
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "staged_at": {
+          "format": "date-time",
+          "title": "Staged At",
+          "type": "string"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary"
+        },
+        "summary_source": {
+          "$ref": "#/$defs/SummarySource"
+        },
+        "tdm_reserved": {
+          "default": false,
+          "title": "Tdm Reserved",
+          "type": "boolean"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Updated At"
+        },
+        "url_host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url Host"
+        },
+        "version": {
+          "exclusiveMinimum": 0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "article_id",
+        "version",
+        "published_day",
+        "ingest_path",
+        "source_id",
+        "raw_url",
+        "lang",
+        "lang_confidence",
+        "lang_source",
+        "title",
+        "summary_source",
+        "published_at",
+        "published_at_source",
+        "first_seen_at",
+        "staged_at",
+        "content_quality",
+        "bronze_pointer",
+        "embedding_model",
+        "embedding_input",
+        "embedding",
+        "pipeline_version"
+      ],
+      "title": "StagedArticleUpsert",
+      "type": "object"
+    },
+    "SummarySource": {
+      "enum": [
+        "rss",
+        "meta_description",
+        "none"
+      ],
+      "type": "string"
+    },
+    "UrlAliasInput": {
+      "description": "Normalized URL alias discovered for an article (raw, redirect, or canonical).",
+      "properties": {
+        "alias_hash": {
+          "minLength": 1,
+          "title": "Alias Hash",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/UrlAliasKind"
+        },
+        "url": {
+          "minLength": 1,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "alias_hash",
+        "kind"
+      ],
+      "title": "UrlAliasInput",
+      "type": "object"
+    },
+    "UrlAliasKind": {
+      "enum": [
+        "raw",
+        "redirect",
+        "canonical"
+      ],
+      "type": "string"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "delete": "#/$defs/StagedArticleDelete",
+      "upsert": "#/$defs/StagedArticleUpsert"
+    },
+    "propertyName": "op"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/StagedArticleUpsert"
+    },
+    {
+      "$ref": "#/$defs/StagedArticleDelete"
+    }
+  ]
+}

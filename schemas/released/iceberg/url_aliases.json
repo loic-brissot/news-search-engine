@@ -1,0 +1,43 @@
+{
+  "fields": [
+    {
+      "id": 1,
+      "name": "alias_hash",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 2,
+      "name": "url",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 3,
+      "name": "kind",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 4,
+      "name": "article_id",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 5,
+      "name": "created_at",
+      "required": true,
+      "type": "timestamptz"
+    },
+    {
+      "id": 6,
+      "name": "schema_version",
+      "required": true,
+      "type": "int"
+    }
+  ],
+  "identifier-field-ids": [],
+  "schema-id": 0,
+  "type": "struct"
+}

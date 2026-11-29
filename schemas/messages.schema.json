@@ -1,0 +1,372 @@
+{
+  "$defs": {
+    "ArticleFetchMessage": {
+      "description": "Message sent on the SQS `article-fetch` queue via the Phase 2 outbox (D5).",
+      "properties": {
+        "article_id": {
+          "minLength": 1,
+          "title": "Article Id",
+          "type": "string"
+        },
+        "deferral_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Deferral Count",
+          "type": "integer"
+        },
+        "emitted_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emitted Key"
+        },
+        "enqueued_at": {
+          "format": "date-time",
+          "title": "Enqueued At",
+          "type": "string"
+        },
+        "host": {
+          "minLength": 1,
+          "title": "Host",
+          "type": "string"
+        },
+        "raw_url": {
+          "minLength": 1,
+          "title": "Raw Url",
+          "type": "string"
+        },
+        "recheck": {
+          "default": false,
+          "title": "Recheck",
+          "type": "boolean"
+        },
+        "schema_version": {
+          "default": 2,
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "article_id",
+        "raw_url",
+        "source_id",
+        "host",
+        "enqueued_at"
+      ],
+      "title": "ArticleFetchMessage",
+      "type": "object"
+    },
+    "IndexMessage": {
+      "description": "Normalized indexing trigger from an S3 staging event notification or manual replay.",
+      "properties": {
+        "bucket": {
+          "minLength": 1,
+          "title": "Bucket",
+          "type": "string"
+        },
+        "event_time": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Time"
+        },
+        "ingest_path": {
+          "$ref": "#/$defs/IngestPath"
+        },
+        "replay": {
+          "default": false,
+          "title": "Replay",
+          "type": "boolean"
+        },
+        "schema_version": {
+          "default": 2,
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "staging_key": {
+          "minLength": 1,
+          "title": "Staging Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "bucket",
+        "staging_key",
+        "ingest_path"
+      ],
+      "title": "IndexMessage",
+      "type": "object"
+    },
+    "IngestPath": {
+      "enum": [
+        "live",
+        "backfill"
+      ],
+      "type": "string"
+    },
+    "ProcessMessage": {
+      "description": "Message sent on the SQS `process` queue for a feed item or fetched article page.",
+      "properties": {
+        "article_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Article Id"
+        },
+        "bronze_pointer": {
+          "minLength": 1,
+          "title": "Bronze Pointer",
+          "type": "string"
+        },
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Categories",
+          "type": "array"
+        },
+        "content_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Type"
+        },
+        "discovered_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Discovered At"
+        },
+        "emitted_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emitted Key"
+        },
+        "feed_guid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feed Guid"
+        },
+        "feed_lang": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feed Lang"
+        },
+        "feed_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feed Url"
+        },
+        "fetched_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fetched At"
+        },
+        "final_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final Url"
+        },
+        "http_status": {
+          "anyOf": [
+            {
+              "maximum": 599,
+              "minimum": 100,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Http Status"
+        },
+        "kind": {
+          "$ref": "#/$defs/ProcessMessageKind"
+        },
+        "published_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Published At"
+        },
+        "raw_url": {
+          "minLength": 1,
+          "title": "Raw Url",
+          "type": "string"
+        },
+        "schema_version": {
+          "default": 2,
+          "minimum": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Updated At"
+        }
+      },
+      "required": [
+        "kind",
+        "source_id",
+        "raw_url",
+        "bronze_pointer"
+      ],
+      "title": "ProcessMessage",
+      "type": "object"
+    },
+    "ProcessMessageKind": {
+      "enum": [
+        "feed_item",
+        "article_page"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "Envelope combining all SQS queue message contracts for schema generation.",
+  "properties": {
+    "article_fetch": {
+      "$ref": "#/$defs/ArticleFetchMessage"
+    },
+    "index": {
+      "$ref": "#/$defs/IndexMessage"
+    },
+    "process": {
+      "$ref": "#/$defs/ProcessMessage"
+    }
+  },
+  "required": [
+    "process",
+    "article_fetch",
+    "index"
+  ],
+  "title": "QueueMessageContracts",
+  "type": "object"
+}

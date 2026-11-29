@@ -1,0 +1,109 @@
+{
+  "fields": [
+    {
+      "id": 1,
+      "name": "fetch_id",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 2,
+      "name": "fetch_day",
+      "required": true,
+      "type": "date"
+    },
+    {
+      "id": 3,
+      "name": "fetched_at",
+      "required": true,
+      "type": "timestamptz"
+    },
+    {
+      "id": 4,
+      "name": "kind",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 5,
+      "name": "source_id",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 6,
+      "name": "host",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 7,
+      "name": "url",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 8,
+      "name": "article_id",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "id": 9,
+      "name": "final_url",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "id": 10,
+      "name": "http_status",
+      "required": false,
+      "type": "int"
+    },
+    {
+      "id": 11,
+      "name": "content_type",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "id": 12,
+      "name": "bytes_received",
+      "required": false,
+      "type": "long"
+    },
+    {
+      "id": 13,
+      "name": "duration_ms",
+      "required": false,
+      "type": "int"
+    },
+    {
+      "id": 14,
+      "name": "outcome",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 15,
+      "name": "error_message",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "id": 16,
+      "name": "bronze_pointer",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "id": 17,
+      "name": "schema_version",
+      "required": true,
+      "type": "int"
+    }
+  ],
+  "identifier-field-ids": [],
+  "schema-id": 0,
+  "type": "struct"
+}

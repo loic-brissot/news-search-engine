@@ -1,0 +1,209 @@
+{
+  "fields": [
+    {
+      "id": 1,
+      "name": "article_id",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 2,
+      "name": "published_day",
+      "required": true,
+      "type": "date"
+    },
+    {
+      "id": 3,
+      "name": "version",
+      "required": true,
+      "type": "long"
+    },
+    {
+      "id": 4,
+      "name": "schema_version",
+      "required": true,
+      "type": "int"
+    },
+    {
+      "id": 5,
+      "name": "raw_url",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 6,
+      "name": "canonical_url",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "id": 7,
+      "name": "url_host",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "id": 8,
+      "name": "source_id",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 9,
+      "name": "feed_guid",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "id": 10,
+      "name": "categories",
+      "required": true,
+      "type": {
+        "element": "string",
+        "element-id": 101,
+        "element-required": true,
+        "type": "list"
+      }
+    },
+    {
+      "id": 11,
+      "name": "lang",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 12,
+      "name": "lang_confidence",
+      "required": true,
+      "type": "double"
+    },
+    {
+      "id": 13,
+      "name": "lang_source",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 14,
+      "name": "title",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 15,
+      "name": "summary",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "id": 16,
+      "name": "summary_source",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 17,
+      "name": "published_at",
+      "required": true,
+      "type": "timestamptz"
+    },
+    {
+      "id": 18,
+      "name": "published_at_source",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 19,
+      "name": "updated_at",
+      "required": false,
+      "type": "timestamptz"
+    },
+    {
+      "id": 20,
+      "name": "first_seen_at",
+      "required": true,
+      "type": "timestamptz"
+    },
+    {
+      "id": 21,
+      "name": "fetched_at",
+      "required": false,
+      "type": "timestamptz"
+    },
+    {
+      "id": 22,
+      "name": "staged_at",
+      "required": true,
+      "type": "timestamptz"
+    },
+    {
+      "id": 23,
+      "name": "content_hash",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "id": 24,
+      "name": "content_quality",
+      "required": true,
+      "type": "int"
+    },
+    {
+      "id": 25,
+      "name": "tdm_reserved",
+      "required": true,
+      "type": "boolean"
+    },
+    {
+      "id": 26,
+      "name": "ingest_path",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 27,
+      "name": "bronze_pointer",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 28,
+      "name": "feed_bronze_pointer",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "id": 29,
+      "name": "embedding",
+      "required": true,
+      "type": {
+        "element": "float",
+        "element-id": 102,
+        "element-required": true,
+        "type": "list"
+      }
+    },
+    {
+      "id": 30,
+      "name": "embedding_model",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 31,
+      "name": "embedding_input",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "id": 32,
+      "name": "pipeline_version",
+      "required": true,
+      "type": "string"
+    }
+  ],
+  "identifier-field-ids": [],
+  "schema-id": 0,
+  "type": "struct"
+}
