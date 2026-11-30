@@ -113,7 +113,6 @@ def allocate_staging_intent(
     path: IngestPath,
     staged_at: datetime,
     set_phase2_pending: bool = False,
-    feed_fingerprint: str | None = None,
 ) -> StagingIntent:
     """Run Tx1: allocate the next version and commit an `intended` row in `ops.staged_log`.
 
@@ -162,7 +161,6 @@ def allocate_staging_intent(
             SET version = %s,
                 inflight_staging_key = %s,
                 phase2_state = CASE WHEN %s THEN 'pending' ELSE phase2_state END,
-                feed_fingerprint = COALESCE(%s, feed_fingerprint),
                 updated_at = now()
             WHERE article_id = %s;
             """,
@@ -170,7 +168,6 @@ def allocate_staging_intent(
                 new_version,
                 staging_key,
                 set_phase2_pending,
-                feed_fingerprint,
                 article_id,
             ),
         )
@@ -240,8 +237,12 @@ def confirm_staging_intent(
     staging_key: str,
     article_id: str,
     written_at: datetime | None = None,
+    feed_fingerprint: str | None = None,
 ) -> bool:
     """Run Tx2: mark an `intended` row `written`, set `last_staged_key`, clear in-flight key.
+
+    Persists `feed_fingerprint` (when provided) only upon confirmation so that an
+    abandoned intent never suppresses redelivery of the feed item.
 
     Returns `True` if this call transitioned the intent from `'intended'` to `'written'`,
     or `False` if the intent was already resolved (or did not exist).
@@ -292,10 +293,11 @@ def confirm_staging_intent(
                     WHEN inflight_staging_key = %s THEN NULL
                     ELSE inflight_staging_key
                 END,
+                feed_fingerprint = COALESCE(%s, feed_fingerprint),
                 updated_at = now()
             WHERE article_id = %s;
             """,
-            (staging_key, staging_key, article_id),
+            (staging_key, staging_key, feed_fingerprint, article_id),
         )
         return True
 
@@ -380,7 +382,6 @@ def stage_snapshot(
         path=path,
         staged_at=staged_at,
         set_phase2_pending=set_phase2_pending,
-        feed_fingerprint=feed_fingerprint,
     )
 
     assert_no_open_transaction(conn)
@@ -404,6 +405,7 @@ def stage_snapshot(
         conn,
         staging_key=intent.staging_key,
         article_id=intent.article_id,
+        feed_fingerprint=feed_fingerprint,
     )
 
     return StagedResult(

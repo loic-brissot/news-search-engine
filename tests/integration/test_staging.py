@@ -269,14 +269,15 @@ def test_no_transaction_open_during_s3_put_and_intent_committed_before_put(
             key = str(kwargs["Key"])
 
             # A completely separate Postgres connection MUST already see the committed
-            # `intended` row and `inflight_staging_key` BEFORE the S3 PUT executes.
+            # `intended` row and `inflight_staging_key` BEFORE the S3 PUT executes,
+            # while `feed_fingerprint` must NOT yet be persisted before Tx2 confirms.
             with psycopg.connect(db_url) as observer_conn:
                 intent_row = get_staged_intent(observer_conn, key)
                 observed["intent_before_put"] = intent_row
                 with observer_conn.transaction(), observer_conn.cursor() as cur:
                     cur.execute(
                         """
-                        SELECT version, last_staged_key, inflight_staging_key
+                        SELECT version, last_staged_key, inflight_staging_key, feed_fingerprint
                         FROM ctl.article_registry
                         WHERE article_id = %s;
                         """,
@@ -294,6 +295,7 @@ def test_no_transaction_open_during_s3_put_and_intent_committed_before_put(
         path="live",
         staged_at=staged_at,
         build_snapshot=lambda v: _make_upsert(identity, version=v, staged_at=staged_at),
+        feed_fingerprint="fp-tx2-only",
     )
 
     assert observed["tx_status_during_put"] == psycopg.pq.TransactionStatus.IDLE
@@ -301,7 +303,14 @@ def test_no_transaction_open_during_s3_put_and_intent_committed_before_put(
     assert intent_before_put is not None
     assert intent_before_put.state == "intended"
     assert intent_before_put.written_at is None
-    assert observed["registry_before_put"] == (1, None, result.staging_key)
+    assert observed["registry_before_put"] == (1, None, result.staging_key, None)
+
+    with pg_conn.transaction(), pg_conn.cursor() as cur:
+        cur.execute(
+            "SELECT feed_fingerprint FROM ctl.article_registry WHERE article_id = %s;",
+            (identity.article_id,),
+        )
+        assert cur.fetchone() == ("fp-tx2-only",)
 
     # Also verify calling stage_snapshot inside an open Postgres transaction is rejected.
     with pg_conn.transaction(), pytest.raises(RuntimeError, match="expected IDLE"):
