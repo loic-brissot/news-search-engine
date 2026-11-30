@@ -8,6 +8,7 @@ import sys
 
 from nse.admin.cli import main as admin_main
 from nse.api.app import main as api_main
+from nse.backfill.cli import main as backfill_main
 from nse.db.migrate import main as migrate_main
 from nse.lake.committer import main as lake_committer_main
 from nse.local_stack import main as local_stack_main
@@ -16,7 +17,7 @@ from nse.workers.feed_poller import main as feed_poller_main
 from nse.workers.indexer import main as indexer_main
 from nse.workers.processor import main as processor_main
 
-PLANNED_ROLES = ("backfill",)
+PLANNED_ROLES: tuple[str, ...] = ()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
             "indexer",
             "lake-committer",
             "admin",
+            "backfill",
             *PLANNED_ROLES,
         ],
         help="Service role to run.",
@@ -73,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
         return lake_committer_main(args.role_args)
     if args.role == "admin":
         return admin_main(args.role_args)
+    if args.role == "backfill":
+        return backfill_main(args.role_args)
 
     print(
         f"Service role {args.role!r} is registered in the unified image entrypoint "

@@ -132,6 +132,7 @@ class Settings(BaseSettings):
     user_agent: str = Field(default=DEFAULT_USER_AGENT, min_length=1)
     feed_poll_interval_seconds: int = Field(default=300, ge=1)
     http_timeout_seconds: float = Field(default=15.0, gt=0.0)
+    cc_news_base_url: str = Field(default="https://data.commoncrawl.org", min_length=1)
 
     # CloudWatch custom metrics (D18, §8)
     metrics_enabled: bool | None = Field(default=None)
@@ -147,6 +148,14 @@ class Settings(BaseSettings):
         if isinstance(value, str) and value.strip().lower() in {"", "none", "null"}:
             return None
         return value
+
+    @field_validator("cc_news_base_url", mode="after")
+    @classmethod
+    def _validate_cc_news_base_url(cls, value: str) -> str:
+        normalized = value.strip().rstrip("/")
+        if not normalized.startswith("https://"):
+            raise ValueError(f"cc_news_base_url must use https://, got {value!r}")
+        return normalized
 
     @model_validator(mode="after")
     def _apply_port_defaults(self) -> Settings:

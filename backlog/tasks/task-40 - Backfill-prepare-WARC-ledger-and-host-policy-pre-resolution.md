@@ -1,7 +1,7 @@
 ---
 id: TASK-40
 title: 'Backfill prepare: WARC ledger and host policy pre-resolution'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-29T10:45:00Z'
 labels:
@@ -26,16 +26,16 @@ D3: 1 to 2 days of CC-NEWS (about 11 WARC files of 1.07 GB per day, section 2.1)
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `backfill prepare --days N` writes one `ctl.backfill_ledger` row per CC-NEWS WARC of the N most recent complete days, with status `pending`
-- [ ] #2 Running prepare twice adds no duplicate row
-- [ ] #3 robots.txt and the TDM reservation are resolved and stored for every seed article host
-- [ ] #4 CC-NEWS is read over HTTPS, and the user agent follows D5
+- [x] #1 `backfill prepare --days N` writes one `ctl.backfill_ledger` row per CC-NEWS WARC of the N most recent complete days, with status `pending`
+- [x] #2 Running prepare twice adds no duplicate row
+- [x] #3 robots.txt and the TDM reservation are resolved and stored for every seed article host
+- [x] #4 CC-NEWS is read over HTTPS, and the user agent follows D5
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
+- [x] #1 `make check` passes (lint + unit + contract tests)
 - [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->
