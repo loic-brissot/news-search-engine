@@ -1,0 +1,111 @@
+"""Unit tests for Terraform networking, compute, IAM, secrets, ECR, alerting, and budget."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+INFRA_DEV_DIR = REPO_ROOT / "infra" / "envs" / "dev"
+
+
+def _read_all_tf() -> str:
+    return "\n".join(p.read_text(encoding="utf-8") for p in sorted(INFRA_DEV_DIR.glob("*.tf")))
+
+
+def test_security_group_has_zero_ingress_rules() -> None:
+    network_tf = (INFRA_DEV_DIR / "network.tf").read_text(encoding="utf-8")
+    assert 'resource "aws_security_group" "node"' in network_tf
+    assert "aws_vpc_security_group_ingress_rule" not in network_tf
+    assert re.search(r"^\s*ingress\s*\{", network_tf, re.MULTILINE) is None
+    assert re.search(r"^\s*ingress\s*=", network_tf, re.MULTILINE) is None
+
+
+def test_no_expensive_always_on_resources_outside_cost_model() -> None:
+    all_tf = _read_all_tf()
+    forbidden_resources = (
+        "aws_nat_gateway",
+        "aws_lb",
+        "aws_alb",
+        "aws_cloudfront_distribution",
+        "aws_db_instance",
+        "aws_rds_cluster",
+        "aws_vpc_endpoint",
+        "aws_eip",
+    )
+    for res_type in forbidden_resources:
+        assert f'resource "{res_type}"' not in all_tf, (
+            f"Forbidden resource outside §8 cost model found: {res_type}"
+        )
+
+
+def test_compute_tf_enforces_imds_ebs_and_no_ssh() -> None:
+    compute_tf = (INFRA_DEV_DIR / "compute.tf").read_text(encoding="utf-8")
+    assert "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64" in compute_tf
+    assert 'instance_type               = "t4g.medium"' in compute_tf
+    assert "key_name" not in compute_tf
+    assert "associate_public_ip_address = true" in compute_tf
+    assert 'http_endpoint               = "enabled"' in compute_tf
+    assert 'http_tokens                 = "required"' in compute_tf
+    assert "http_put_response_hop_limit = 2" in compute_tf
+    assert 'volume_type           = "gp3"' in compute_tf
+    assert "volume_size           = 40" in compute_tf
+    assert "encrypted             = true" in compute_tf
+    assert "amazon-ssm-agent" in compute_tf
+    assert "docker compose" in compute_tf
+
+
+def test_iam_tf_scopes_instance_role_to_project_resources() -> None:
+    iam_tf = (INFRA_DEV_DIR / "iam.tf").read_text(encoding="utf-8")
+    assert 'identifiers = ["ec2.amazonaws.com"]' in iam_tf
+    assert "AmazonSSMManagedInstanceCore" in iam_tf
+    assert "aws_s3_bucket.this" in iam_tf
+    assert "aws_sqs_queue.main" in iam_tf
+    assert "aws_sqs_queue.dlq" in iam_tf
+    assert "var.glue_database_name" in iam_tf
+    assert "aws_ecr_repository.app.arn" in iam_tf
+    assert ":parameter/nse/*" in iam_tf
+    assert "aws_cloudwatch_log_group.services" in iam_tf
+    assert 'variable = "cloudwatch:namespace"' in iam_tf
+    assert 'values   = ["NewsSearchEngine"]' in iam_tf
+
+
+def test_secrets_tf_and_outputs_do_not_expose_secret_values() -> None:
+    secrets_tf = (INFRA_DEV_DIR / "secrets.tf").read_text(encoding="utf-8")
+    outputs_tf = (INFRA_DEV_DIR / "outputs.tf").read_text(encoding="utf-8")
+
+    for param_name in (
+        "/nse/postgres_password",
+        "/nse/ui_basic_auth_username",
+        "/nse/ui_basic_auth_password",
+    ):
+        assert f'name        = "{param_name}"' in secrets_tf
+    assert secrets_tf.count('type        = "SecureString"') == 3
+    assert "special = false" in secrets_tf
+
+    assert "random_password." not in outputs_tf
+    assert ".value" not in outputs_tf
+    assert "aws_ssm_parameter.postgres_password.name" in outputs_tf
+    assert "aws_ssm_parameter.ui_basic_auth_username.name" in outputs_tf
+    assert "aws_ssm_parameter.ui_basic_auth_password.name" in outputs_tf
+
+
+def test_ecr_alerting_and_budget_configurations() -> None:
+    ecr_tf = (INFRA_DEV_DIR / "ecr.tf").read_text(encoding="utf-8")
+    alerting_tf = (INFRA_DEV_DIR / "alerting.tf").read_text(encoding="utf-8")
+    budget_tf = (INFRA_DEV_DIR / "budget.tf").read_text(encoding="utf-8")
+
+    assert 'name                 = "news-search-engine"' in ecr_tf
+    assert "scan_on_push = true" in ecr_tf
+    assert "countNumber = 10" in ecr_tf
+
+    assert "retention_in_days = 14" in alerting_tf
+    assert 'resource "aws_sns_topic" "alerts"' in alerting_tf
+    assert "endpoint  = var.alert_email" in alerting_tf
+    assert 'metric_name         = "StatusCheckFailed_System"' in alerting_tf
+    assert ":ec2:recover" in alerting_tf
+
+    assert 'resource "aws_budgets_budget" "weekly_ceiling"' in budget_tf
+    for threshold in (50, 80, 100):
+        assert f"threshold                  = {threshold}" in budget_tf
+    assert "subscriber_email_addresses = [var.alert_email]" in budget_tf

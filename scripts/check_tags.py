@@ -21,6 +21,7 @@ NON_TAGGABLE_AWS_RESOURCES: frozenset[str] = frozenset(
         "aws_dynamodb_table_item",
         "aws_ebs_volume_attachment",
         "aws_ec2_instance_state",
+        "aws_ecr_lifecycle_policy",
         "aws_eip_association",
         "aws_glue_catalog_database",
         "aws_glue_catalog_table",

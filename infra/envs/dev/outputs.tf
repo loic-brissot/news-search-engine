@@ -184,3 +184,90 @@ output "iceberg_warehouse_uri" {
   description = "S3 warehouse URI passed to NSE_ICEBERG_WAREHOUSE for PyIceberg Glue catalog."
   value       = "s3://${aws_s3_bucket.this["lake"].bucket}/${aws_glue_catalog_database.silver.name}"
 }
+
+output "vpc_id" {
+  description = "ID of the dedicated VPC for the news-search-engine node."
+  value       = aws_vpc.main.id
+}
+
+output "public_subnet_id" {
+  description = "ID of the public subnet hosting the EC2 node."
+  value       = aws_subnet.public.id
+}
+
+output "node_security_group_id" {
+  description = "ID of the egress-only security group attached to the EC2 node."
+  value       = aws_security_group.node.id
+}
+
+output "node_instance_id" {
+  description = "EC2 instance ID of the single news-search-engine node (used by make deploy / make tunnel)."
+  value       = aws_instance.node.id
+}
+
+output "node_private_ip" {
+  description = "Private IPv4 address of the EC2 node."
+  value       = aws_instance.node.private_ip
+}
+
+output "node_public_ip" {
+  description = "Egress-only public IPv4 address of the EC2 node."
+  value       = aws_instance.node.public_ip
+}
+
+output "node_iam_role_arn" {
+  description = "ARN of the IAM role attached to the EC2 node."
+  value       = aws_iam_role.node.arn
+}
+
+output "node_instance_profile_name" {
+  description = "Name of the IAM instance profile attached to the EC2 node."
+  value       = aws_iam_instance_profile.node.name
+}
+
+output "ecr_repository_url" {
+  description = "URL of the ECR repository for the news-search-engine container image."
+  value       = aws_ecr_repository.app.repository_url
+}
+
+output "ecr_repository_name" {
+  description = "Name of the ECR repository for the news-search-engine container image."
+  value       = aws_ecr_repository.app.name
+}
+
+output "ssm_postgres_password_parameter" {
+  description = "SSM Parameter Store name holding the generated Postgres password."
+  value       = aws_ssm_parameter.postgres_password.name
+}
+
+output "ssm_ui_username_parameter" {
+  description = "SSM Parameter Store name holding the UI HTTP Basic auth username."
+  value       = aws_ssm_parameter.ui_basic_auth_username.name
+}
+
+output "ssm_ui_password_parameter" {
+  description = "SSM Parameter Store name holding the generated UI HTTP Basic auth password."
+  value       = aws_ssm_parameter.ui_basic_auth_password.name
+}
+
+output "sns_alerts_topic_arn" {
+  description = "ARN of the SNS topic receiving CloudWatch and AWS Budget alerts."
+  value       = aws_sns_topic.alerts.arn
+}
+
+output "log_group_names" {
+  description = "Map of Compose service name to CloudWatch log group name."
+  value = {
+    for svc, lg in aws_cloudwatch_log_group.services : svc => lg.name
+  }
+}
+
+output "ec2_auto_recovery_alarm_name" {
+  description = "Name of the CloudWatch EC2 StatusCheckFailed_System auto-recovery alarm."
+  value       = aws_cloudwatch_metric_alarm.ec2_auto_recovery.alarm_name
+}
+
+output "weekly_budget_name" {
+  description = "Name of the AWS Budget enforcing the $20/week ($80/month) cost ceiling."
+  value       = aws_budgets_budget.weekly_ceiling.name
+}
