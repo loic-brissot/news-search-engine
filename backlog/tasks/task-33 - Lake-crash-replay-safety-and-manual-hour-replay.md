@@ -27,15 +27,15 @@ Iceberg atomicity is per table, so a crash between the url_aliases, article_bodi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Integration test: a crash after each of the three table commits, then a restart, yields no duplicate and no skipped hour in any table
-- [ ] #2 `nse-admin lake replay --hour H` re-applies an hour idempotently (overwrite by key, anti-join on append-only tables)
-- [ ] #3 A runbook in `docs/runbooks/` covers a lake outage: watermark lag, raising `staging_retention_days`, regenerating staging from bronze, and `lake_gap`
+- [x] #1 Integration test: a crash after each of the three table commits, then a restart, yields no duplicate and no skipped hour in any table
+- [x] #2 `nse-admin lake replay --hour H` re-applies an hour idempotently (overwrite by key, anti-join on append-only tables)
+- [x] #3 A runbook in `docs/runbooks/` covers a lake outage: watermark lag, raising `staging_retention_days`, regenerating staging from bronze, and `lake_gap`
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

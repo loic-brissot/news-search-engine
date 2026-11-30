@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import signal
 import sys
 import threading
@@ -79,6 +80,54 @@ COMMIT_TABLE_ORDER: Final[tuple[str, str, str]] = (
 
 _SCAN_IN_CHUNK_SIZE: Final[int] = 500
 DEFAULT_RECONCILE_INTERVAL_SECONDS: Final[int] = 3600
+_COMPACT_UTC_HOUR_RE: Final[re.Pattern[str]] = re.compile(r"^(\d{4}-\d{2}-\d{2})[T ](\d{2})$")
+_DATE_ONLY_RE: Final[re.Pattern[str]] = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def parse_utc_hour(raw: str | datetime) -> datetime:
+    """Parse a flexible ISO-8601 UTC hour string or datetime and floor to the UTC hour.
+
+    Accepted string formats include ``2026-11-30T10:00:00Z``, ``2026-11-30T10:00Z``,
+    ``2026-11-30T10``, ``2026-11-30 10:00:00+00:00``, and non-UTC offsets such as
+    ``2026-11-30T12:30:00+02:00``. Date-only or timezone-naive timestamps are rejected.
+    """
+    if isinstance(raw, datetime):
+        return utc_hour_floor(raw)
+    if not isinstance(raw, str):
+        raise ValueError(f"Hour must be a datetime or ISO-8601 string, got {type(raw).__name__}")
+
+    cleaned = raw.strip()
+    if not cleaned:
+        raise ValueError(
+            "Hour must be a non-empty ISO-8601 UTC hour string (e.g. '2026-11-30T10:00:00Z')"
+        )
+
+    if _DATE_ONLY_RE.match(cleaned):
+        raise ValueError(
+            f"Ambiguous hour {raw!r}: missing hour and timezone "
+            "(expected e.g. '2026-11-30T10:00:00Z' or '2026-11-30T10')"
+        )
+
+    compact_match = _COMPACT_UTC_HOUR_RE.match(cleaned)
+    if compact_match is not None:
+        normalized = f"{compact_match.group(1)}T{compact_match.group(2)}"
+        try:
+            parsed = datetime.strptime(normalized, "%Y-%m-%dT%H").replace(tzinfo=UTC)
+        except ValueError as exc:
+            raise ValueError(f"Invalid UTC hour {raw!r}: {exc}") from exc
+        return utc_hour_floor(parsed)
+
+    try:
+        parsed = datetime.fromisoformat(cleaned)
+    except ValueError as exc:
+        raise ValueError(f"Invalid ISO-8601 UTC hour {raw!r}: {exc}") from exc
+
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(
+            f"Ambiguous hour {raw!r}: timezone offset or 'Z' is required (or use 'YYYY-MM-DDTHH')"
+        )
+
+    return utc_hour_floor(parsed)
 
 
 class S3StagingClient(S3GetObjectClient, S3HeadObjectClient, Protocol):
@@ -686,20 +735,22 @@ class LakeCommitter:
             return HourCommitResult(hour=target_hour)
 
         # 5. Read `written` rows (highest version per article_id) and `ops.outcome_log` rows.
+        raw_rows: list[tuple[Any, ...]] = []
+        raw_outcome_rows: list[tuple[Any, ...]] = []
         with conn.transaction(), conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT staging_key, article_id, version
-                FROM ops.staged_log
-                WHERE hour = %s
-                  AND state = 'written'
-                ORDER BY article_id ASC, version DESC;
-                """,
-                (target_hour,),
-            )
-            raw_rows = cur.fetchall()
+            if tables_to_commit:
+                cur.execute(
+                    """
+                    SELECT staging_key, article_id, version
+                    FROM ops.staged_log
+                    WHERE hour = %s
+                      AND state = 'written'
+                    ORDER BY article_id ASC, version DESC;
+                    """,
+                    (target_hour,),
+                )
+                raw_rows = cur.fetchall()
 
-            raw_outcome_rows: list[tuple[Any, ...]] = []
             if commit_rejections:
                 cur.execute(
                     """
@@ -745,22 +796,23 @@ class LakeCommitter:
 
         upserts: list[StagedArticleUpsert] = []
         deletes: list[StagedArticleDelete] = []
-        for staging_key, article_id, version in winning_rows:
-            snapshot: StagedSnapshot = read_staged_snapshot(
-                s3_client,
-                self.staging_bucket,
-                staging_key,
-            )
-            if snapshot.article_id != article_id or snapshot.version != version:
-                raise ValueError(
-                    f"Snapshot identity mismatch for {staging_key!r}: "
-                    f"staged_log=({article_id!r}, {version}), "
-                    f"snapshot=({snapshot.article_id!r}, {snapshot.version})"
+        if tables_to_commit:
+            for staging_key, article_id, version in winning_rows:
+                snapshot: StagedSnapshot = read_staged_snapshot(
+                    s3_client,
+                    self.staging_bucket,
+                    staging_key,
                 )
-            if isinstance(snapshot, StagedArticleUpsert):
-                upserts.append(snapshot)
-            else:
-                deletes.append(snapshot)
+                if snapshot.article_id != article_id or snapshot.version != version:
+                    raise ValueError(
+                        f"Snapshot identity mismatch for {staging_key!r}: "
+                        f"staged_log=({article_id!r}, {version}), "
+                        f"snapshot=({snapshot.article_id!r}, {snapshot.version})"
+                    )
+                if isinstance(snapshot, StagedArticleUpsert):
+                    upserts.append(snapshot)
+                else:
+                    deletes.append(snapshot)
 
         deleted_article_ids = sorted({snap.article_id for snap in deletes})
 
@@ -926,10 +978,15 @@ class LakeCommitter:
 
         if len(existing_watermarks) == len(COMMIT_TABLE_ORDER):
             # All 3 article tables have a watermark; resume from the earliest watermark + 1h
-            # (or rejections watermark + 1h if rejections lagged behind).
+            # (or rejections watermark + 1h if rejections lagged behind, or earliest closed
+            # staged/outcome hour if rejections has never committed yet).
             start_hour = min(existing_watermarks) + timedelta(hours=1)
             if rejections_wm is not None:
                 start_hour = min(start_hour, rejections_wm + timedelta(hours=1))
+            else:
+                earliest_staged = self._earliest_closed_staged_hour(conn, current_hour=current_hour)
+                if earliest_staged is not None:
+                    start_hour = min(start_hour, earliest_staged)
         elif not existing_watermarks:
             # Cold start: begin from earliest closed hour in staged_log / outcome_log.
             earliest_staged = self._earliest_closed_staged_hour(conn, current_hour=current_hour)
@@ -964,6 +1021,58 @@ class LakeCommitter:
             cursor_hour += timedelta(hours=1)
 
         return results
+
+    def replay_hour(
+        self,
+        conn: psycopg.Connection[Any],
+        hour: datetime | str,
+        *,
+        s3_client: S3StagingClient | None = None,
+        now: datetime | None = None,
+        allow_below_watermark: bool = True,
+    ) -> HourCommitResult:
+        """Idempotently replay a single closed staging hour across all silver tables.
+
+        Designed for ``nse-admin lake replay --hour H`` to remediate T3 tie-out divergence.
+        When ``allow_below_watermark`` is True (default) and ``hour`` is older than a table's
+        current ``nse.staging_watermark``, the table watermark is preserved at
+        ``max(current_watermark, hour)`` so subsequent hours are never re-processed or lost.
+        """
+        target_hour = parse_utc_hour(hour)
+        now_utc = (
+            coerce_utc_datetime(now, field_name="now") if now is not None else datetime.now(UTC)
+        )
+        current_hour = utc_hour_floor(now_utc)
+
+        if target_hour >= current_hour:
+            raise ValueError(
+                f"Cannot replay open or future hour {target_hour.isoformat()} "
+                f"(current hour is {current_hour.isoformat()})"
+            )
+
+        retention_cutoff = current_hour - timedelta(days=self.staging_retention_days)
+        if target_hour < retention_cutoff:
+            raise LakeGapError(hour=target_hour, retention_cutoff=retention_cutoff)
+
+        assert_no_open_transaction(conn)
+
+        if not allow_below_watermark:
+            watermarks = self.get_all_watermarks()
+            for table_name, wm in watermarks.items():
+                if wm is not None and target_hour < wm:
+                    raise ValueError(
+                        f"Cannot replay hour {target_hour.isoformat()} below {table_name} "
+                        f"watermark {wm.isoformat()} when allow_below_watermark=False"
+                    )
+
+        resolved_s3 = s3_client if s3_client is not None else _create_s3_client(get_settings())
+        return self.commit_hour(
+            conn,
+            resolved_s3,
+            target_hour,
+            now=now_utc,
+            force=True,
+        )
 
     def run_reconciliation_once(
         self,
@@ -1315,6 +1424,7 @@ __all__ = [
     "LakeGapError",
     "S3StagingClient",
     "main",
+    "parse_utc_hour",
     "run_lake_committer_loop",
 ]
 

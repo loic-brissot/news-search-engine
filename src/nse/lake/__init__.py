@@ -12,6 +12,7 @@ from nse.lake.committer import (
     LakeCommitter,
     LakeGapError,
     S3StagingClient,
+    parse_utc_hour,
     run_lake_committer_loop,
 )
 from nse.lake.tables import (
@@ -43,6 +44,7 @@ __all__ = [
     "format_watermark",
     "get_table_watermark",
     "load_iceberg_catalog",
+    "parse_utc_hour",
     "parse_watermark",
     "record_watermark_snapshot",
     "run_lake_committer_loop",

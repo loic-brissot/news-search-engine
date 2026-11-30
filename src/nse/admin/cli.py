@@ -12,8 +12,10 @@ import psycopg
 
 from nse.admin.apikeys import ApiKeyRecord, create_api_key, list_api_keys, revoke_api_key
 from nse.admin.dlq import DLQ_QUEUE_CHOICES, run_dlq_redrive
+from nse.admin.lake import run_lake_replay
 from nse.admin.quarantine import run_quarantine_replay
 from nse.config import get_settings
+from nse.lake.committer import LakeGapError
 
 
 def _resolve_database_url(database_url: str | None) -> str:
@@ -271,6 +273,41 @@ def _handle_dlq_redrive(args: argparse.Namespace) -> int:
     return 0
 
 
+def _handle_lake_replay(args: argparse.Namespace) -> int:
+    database_url: str | None = getattr(args, "database_url", None)
+    result = run_lake_replay(
+        hour=args.hour,
+        database_url=database_url,
+        dry_run=args.dry_run,
+    )
+    if args.as_json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        mode = "DRY RUN " if result.dry_run else ""
+        if result.dry_run:
+            print(
+                f"{mode}Lake replay hour={result.hour.isoformat()}: "
+                f"staged_written={result.staged_written_count} "
+                f"staged_intended={result.staged_intended_count} "
+                f"outcomes={result.outcome_count} "
+                f"watermarks={result.watermarks_before}"
+            )
+        elif result.skipped_unfinished_intents:
+            print(
+                f"Lake replay deferred for hour={result.hour.isoformat()}: "
+                f"staged_intended={result.staged_intended_count} unresolved intent(s) remain"
+            )
+        else:
+            print(
+                f"Lake replay hour={result.hour.isoformat()}: "
+                f"tables={','.join(result.tables_committed)} "
+                f"upserted={result.articles_upserted} deleted={result.articles_deleted} "
+                f"bodies={result.bodies_appended} aliases={result.aliases_appended} "
+                f"rejections={result.rejections_appended}"
+            )
+    return 0
+
+
 def _register_quarantine_commands(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     db_parent: argparse.ArgumentParser,
@@ -375,6 +412,46 @@ def _register_dlq_commands(
     redrive_parser.set_defaults(handler=_handle_dlq_redrive)
 
 
+def _register_lake_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+    db_parent: argparse.ArgumentParser,
+) -> None:
+    lake_parser = subparsers.add_parser(
+        "lake",
+        parents=[db_parent],
+        help="Inspect and replay silver Iceberg lake commits.",
+    )
+    lake_subparsers = lake_parser.add_subparsers(
+        dest="lake_command",
+        required=True,
+    )
+    replay_parser = lake_subparsers.add_parser(
+        "replay",
+        parents=[db_parent],
+        help="Idempotently replay a closed UTC staging hour into silver Iceberg tables.",
+    )
+    replay_parser.add_argument(
+        "--hour",
+        required=True,
+        help=(
+            "Closed UTC hour to replay in ISO-8601 format "
+            "(e.g. '2026-11-30T10:00:00Z' or '2026-11-30T10')."
+        ),
+    )
+    replay_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Report staging/outcome counts and watermarks without writing Iceberg.",
+    )
+    replay_parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="Emit machine-readable JSON output.",
+    )
+    replay_parser.set_defaults(handler=_handle_lake_replay)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the extensible `nse-admin` CLI argument parser."""
     db_parent = argparse.ArgumentParser(add_help=False)
@@ -397,6 +474,7 @@ def build_parser() -> argparse.ArgumentParser:
     _register_apikey_commands(subparsers, db_parent)
     _register_quarantine_commands(subparsers, db_parent)
     _register_dlq_commands(subparsers)
+    _register_lake_commands(subparsers, db_parent)
     return parser
 
 
@@ -407,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
     handler: Callable[[argparse.Namespace], int] = args.handler
     try:
         return handler(args)
-    except ValueError as exc:
+    except (ValueError, LakeGapError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 
