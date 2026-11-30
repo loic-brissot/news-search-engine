@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom" version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+    <channel>
+        <title><![CDATA[BBC News - World]]></title>
+        <description><![CDATA[BBC News - World]]></description>
+        <link>https://www.bbc.co.uk/news/world</link>
+        <generator>RSS for Node</generator>
+        <lastBuildDate>Sun, 29 Nov 2026 14:35:00 GMT</lastBuildDate>
+        <atom:link href="https://feeds.bbci.co.uk/news/world/rss.xml" rel="self" type="application/rss+xml"/>
+        <copyright><![CDATA[Copyright: (C) British Broadcasting Corporation, see https://www.bbc.co.uk/usingthebbc/terms-of-use/#15metadataandrssfeeds for terms and conditions of reuse.]]></copyright>
+        <language><![CDATA[en-gb]]></language>
+        <ttl>15</ttl>
+        <item>
+            <title><![CDATA[European leaders agree grid investment pact in Brussels]]></title>
+            <description><![CDATA[<p>Energy ministers pledge &pound;40bn to connect offshore wind farms &amp; cross-border power grids by 2032.</p>]]></description>
+            <link>https://www.bbc.co.uk/news/articles/c4g7xk2v9q1o?at_medium=RSS&amp;utm_source=feed</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/c4g7xk2v9q1o#0</guid>
+            <pubDate>Sun, 29 Nov 2026 14:12:00 GMT</pubDate>
+            <category>World</category>
+            <category>Europe</category>
+        </item>
+        <item>
+            <title><![CDATA[Central banks signal slower pace of rate cuts into 2027]]></title>
+            <description><![CDATA[Policymakers point to resilient services inflation and tighter labour markets across major economies.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/c9m2pq8n1r4t</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/c9m2pq8n1r4t#0</guid>
+            <pubDate>Sun, 29 Nov 2026 12:45:30 GMT</pubDate>
+            <category>Business</category>
+        </item>
+        <item>
+            <title><![CDATA[Arctic sea ice monitor launches next-generation polar buoy network]]></title>
+            <description><![CDATA[Researchers deploy 60 autonomous sensors to track winter freeze rates &amp; ocean temperatures.]]></description>
+            <link>https://www.bbc.com/news/articles/c2v8wz5k7y3p?ns_mchannel=rss</link>
+            <guid isPermaLink="false">https://www.bbc.com/news/articles/c2v8wz5k7y3p#0</guid>
+            <pubDate>Sun, 29 Nov 2026 09:20:00 GMT</pubDate>
+            <category>Science</category>
+            <category>Climate</category>
+        </item>
+    </channel>
+</rss>

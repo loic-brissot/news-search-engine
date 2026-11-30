@@ -10,6 +10,8 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "boto3>=1.36.0",
+    "feedparser>=6.0.11",
+    "httpx>=0.28.0",
     "huggingface-hub>=0.29.0",
     "numpy>=2.2.0",
     "onnx>=1.17.0",
@@ -77,7 +79,7 @@ module = ["nse.contracts", "nse.contracts.*"]
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["pyarrow", "pyarrow.*", "onnxruntime", "onnxruntime.*"]
+module = ["pyarrow", "pyarrow.*", "onnxruntime", "onnxruntime.*", "feedparser"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

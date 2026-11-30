@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="fr-FR">
+    <id>https://feeds.example-presse.fr/actualites/atom.xml</id>
+    <title>Exemple Presse — Actualités</title>
+    <subtitle>Les principales dépêches France et Europe</subtitle>
+    <updated>2026-11-29T15:30:00+01:00</updated>
+    <link rel="self" type="application/atom+xml" href="https://feeds.example-presse.fr/actualites/atom.xml"/>
+    <link rel="alternate" type="text/html" href="https://www.example-presse.fr/"/>
+    <entry>
+        <id>urn:uuid:8f1c9a20-7b3d-4e55-a101-000000000001</id>
+        <title>Le rail européen accélère sur les liaisons nocturnes transfrontalières</title>
+        <link rel="alternate" type="text/html" href="https://www.example-presse.fr/transports/trains-de-nuit-europe-2026?xtor=RSS-1"/>
+        <summary type="html">&lt;p&gt;Trois nouveaux itinéraires relieront Paris, Munich &amp;amp; Vienne dès l&amp;#39;hiver prochain.&lt;/p&gt;</summary>
+        <published>2026-11-29T11:00:00+01:00</published>
+        <updated>2026-11-29T14:45:00+01:00</updated>
+        <category term="Transports" label="Transports"/>
+        <category term="Europe" label="Europe"/>
+    </entry>
+    <entry>
+        <id>urn:uuid:8f1c9a20-7b3d-4e55-a101-000000000002</id>
+        <title>Budget recherche : hausse ciblée sur le calcul scientifique</title>
+        <link rel="alternate" type="text/html" href="https://www.example-presse.fr/sciences/calcul-scientifique-2026"/>
+        <summary type="text">Les laboratoires publics bénéficieront d'un nouveau supercalculateur mutualisé à Saclay.</summary>
+        <published>2026-11-29T08:30:00+01:00</published>
+        <updated>2026-11-29T09:15:00+01:00</updated>
+        <category term="Sciences" label="Sciences"/>
+    </entry>
+</feed>

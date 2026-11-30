@@ -1,7 +1,7 @@
 ---
 id: TASK-8
 title: Feed-poller with conditional GET and bronze archive
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-29T10:43:00Z'
 labels:
@@ -25,17 +25,17 @@ The live source is curated RSS/Atom feeds (D2). Conditional GET (ETag, If-Modifi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Requests use the `NewsSearchEngineBot/0.1 (+repo URL; contact)` user agent and send ETag / If-Modified-Since; a 304 emits no message
-- [ ] #2 An unchanged feed body hash emits no message
-- [ ] #3 Raw feed bytes are stored gzipped at `bronze/v1/kind=feed/host={host}/dt={day}/{sha256}.gz`
-- [ ] #4 Each new or changed item emits exactly one process message carrying the bronze pointer; re-polling an unchanged feed emits zero messages
-- [ ] #5 Per-feed poll state lives in `ctl`; unit tests run on recorded RSS and Atom fixtures
+- [x] #1 Requests use the `NewsSearchEngineBot/0.1 (+repo URL; contact)` user agent and send ETag / If-Modified-Since; a 304 emits no message
+- [x] #2 An unchanged feed body hash emits no message
+- [x] #3 Raw feed bytes are stored gzipped at `bronze/v1/kind=feed/host={host}/dt={day}/{sha256}.gz`
+- [x] #4 Each new or changed item emits exactly one process message carrying the bronze pointer; re-polling an unchanged feed emits zero messages
+- [x] #5 Per-feed poll state lives in `ctl`; unit tests run on recorded RSS and Atom fixtures
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

@@ -1,0 +1,1009 @@
+"""RSS/Atom feed poller with conditional GET, bronze archival, and SQS emission (D2, D5, D8, D9)."""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import logging
+import re
+import signal
+import sys
+import threading
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from html.parser import HTMLParser
+from types import FrameType, TracebackType
+from typing import Any, Literal, Protocol
+from urllib.parse import urljoin
+
+import feedparser
+import httpx
+import psycopg
+
+from nse.config import Settings, get_settings
+from nse.contracts.messages import ProcessMessage
+from nse.local_stack import create_s3_client, create_sqs_client
+from nse.seeds import PublisherConfig, SeedConfig, load_seed_config
+from nse.staging.keys import coerce_utc_datetime
+from nse.urls.normalize import InvalidUrlError, extract_url_host, normalize_url
+
+logger = logging.getLogger(__name__)
+
+type BronzeKind = Literal["feed", "article"]
+
+BRONZE_KEY_PREFIX = "bronze/v1"
+_VALID_BRONZE_KINDS: frozenset[str] = frozenset({"feed", "article"})
+_LANG_PRIMARY_RE = re.compile(r"^[a-z]{2,8}$")
+_FEED_ACCEPT_HEADER = (
+    "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1"
+)
+_BLOCK_TAGS: frozenset[str] = frozenset(
+    {
+        "p",
+        "br",
+        "div",
+        "li",
+        "ul",
+        "ol",
+        "tr",
+        "td",
+        "th",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "blockquote",
+        "hr",
+        "section",
+        "article",
+    }
+)
+_IGNORED_TAGS: frozenset[str] = frozenset({"script", "style"})
+
+
+class FeedParseError(ValueError):
+    """Raised when feed bytes cannot be parsed as a valid RSS or Atom feed."""
+
+
+class S3PutObjectClient(Protocol):
+    """Minimal S3 client interface required for bronze object uploads."""
+
+    def put_object(
+        self,
+        *,
+        Bucket: str,
+        Key: str,
+        Body: bytes,
+        ContentType: str,
+        ContentEncoding: str,
+    ) -> Any: ...
+
+
+class SQSSendMessageClient(Protocol):
+    """Minimal SQS client interface required to emit process messages."""
+
+    def send_message(
+        self,
+        *,
+        QueueUrl: str,
+        MessageBody: str,
+    ) -> Any: ...
+
+
+class _HTMLTextExtractor(HTMLParser):
+    """Lightweight HTML-to-plain-text extractor preserving word boundaries."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._parts: list[str] = []
+        self._ignored_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lowered = tag.lower()
+        if lowered in _IGNORED_TAGS:
+            self._ignored_depth += 1
+        elif lowered in _BLOCK_TAGS:
+            self._parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        lowered = tag.lower()
+        if lowered in _IGNORED_TAGS:
+            if self._ignored_depth > 0:
+                self._ignored_depth -= 1
+        elif lowered in _BLOCK_TAGS:
+            self._parts.append(" ")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() in _BLOCK_TAGS:
+            self._parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if self._ignored_depth == 0:
+            self._parts.append(data)
+
+    def get_text(self) -> str:
+        return " ".join("".join(self._parts).split())
+
+
+def _clean_text(raw_value: Any) -> str | None:
+    """Strip HTML tags/entities and normalize whitespace; return None if empty."""
+    if not isinstance(raw_value, str):
+        return None
+    stripped = raw_value.strip()
+    if not stripped:
+        return None
+    extractor = _HTMLTextExtractor()
+    extractor.feed(stripped)
+    extractor.close()
+    cleaned = extractor.get_text()
+    return cleaned or None
+
+
+def _normalize_feed_lang(raw_lang: Any) -> str | None:
+    """Normalize a feed-level BCP-47 language tag to its lowercase primary subtag."""
+    if not isinstance(raw_lang, str):
+        return None
+    cleaned = raw_lang.strip().lower()
+    if not cleaned:
+        return None
+    primary = re.split(r"[-_]", cleaned, maxsplit=1)[0].strip()
+    if not _LANG_PRIMARY_RE.fullmatch(primary):
+        return None
+    return primary
+
+
+def _struct_time_to_utc(value: Any) -> datetime | None:
+    """Convert feedparser's UTC time.struct_time into a timezone-aware UTC datetime."""
+    if value is None:
+        return None
+    if isinstance(value, time.struct_time) or (isinstance(value, tuple) and len(value) >= 6):
+        try:
+            year, month, day, hour, minute, second = (int(value[i]) for i in range(6))
+            # Clamp leap second (60) to 59 so datetime construction does not fail.
+            if second == 60:
+                second = 59
+            return datetime(year, month, day, hour, minute, second, tzinfo=UTC)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _extract_entry_link(entry: dict[str, Any], *, feed_url: str) -> str | None:
+    """Extract and resolve the canonical entry link from an RSS or Atom entry."""
+    candidates: list[str] = []
+    direct = entry.get("link")
+    if isinstance(direct, str) and direct.strip():
+        candidates.append(direct.strip())
+
+    raw_links = entry.get("links")
+    if isinstance(raw_links, list):
+        alternate_hrefs: list[str] = []
+        other_hrefs: list[str] = []
+        for link_obj in raw_links:
+            if not isinstance(link_obj, dict):
+                continue
+            href = link_obj.get("href")
+            if not isinstance(href, str) or not href.strip():
+                continue
+            rel = str(link_obj.get("rel", "")).strip().lower()
+            if rel in {"", "alternate"}:
+                alternate_hrefs.append(href.strip())
+            else:
+                other_hrefs.append(href.strip())
+        candidates.extend(alternate_hrefs)
+        candidates.extend(other_hrefs)
+
+    for candidate in candidates:
+        resolved = urljoin(feed_url, candidate)
+        try:
+            normalize_url(resolved)
+        except InvalidUrlError:
+            continue
+        return resolved
+    return None
+
+
+def _extract_entry_categories(entry: dict[str, Any]) -> list[str]:
+    """Extract deduplicated category terms from a feedparser entry."""
+    raw_tags = entry.get("tags")
+    if not isinstance(raw_tags, list):
+        return []
+    seen: set[str] = set()
+    categories: list[str] = []
+    for tag in raw_tags:
+        if not isinstance(tag, dict):
+            continue
+        raw_term = tag.get("term") or tag.get("label")
+        if not isinstance(raw_term, str):
+            continue
+        term = " ".join(raw_term.split())
+        if not term:
+            continue
+        dedup_key = term.lower()
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+        categories.append(term)
+    return categories
+
+
+def build_bronze_key(
+    kind: BronzeKind,
+    host: str,
+    fetched_at: datetime,
+    body_sha256: str,
+) -> str:
+    """Build the content-addressed bronze S3 key with host first for takedown prefix delete (D9).
+
+    Format: `bronze/v1/kind={kind}/host={host}/dt={YYYY-MM-DD}/{sha256}.gz`
+    """
+    if kind not in _VALID_BRONZE_KINDS:
+        raise ValueError(f"Invalid bronze kind {kind!r}; expected 'feed' or 'article'")
+
+    normalized_host = host.strip().lower().rstrip(".")
+    if (
+        not normalized_host
+        or "://" in normalized_host
+        or "/" in normalized_host
+        or any(ch.isspace() for ch in normalized_host)
+    ):
+        raise ValueError(f"Invalid bronze host {host!r}")
+
+    normalized_sha = body_sha256.strip().lower()
+    if not normalized_sha or "/" in normalized_sha or any(ch.isspace() for ch in normalized_sha):
+        raise ValueError(f"Invalid body_sha256 {body_sha256!r}")
+
+    fetched_utc = coerce_utc_datetime(fetched_at, field_name="fetched_at")
+    dt_str = fetched_utc.strftime("%Y-%m-%d")
+    return f"{BRONZE_KEY_PREFIX}/kind={kind}/host={normalized_host}/dt={dt_str}/{normalized_sha}.gz"
+
+
+def build_bronze_pointer(bucket: str, bronze_key: str) -> str:
+    """Build the canonical `s3://{bucket}/{key}` bronze pointer URI."""
+    cleaned_bucket = bucket.strip()
+    cleaned_key = bronze_key.strip().lstrip("/")
+    if not cleaned_bucket:
+        raise ValueError("bucket must be a non-empty string")
+    if not cleaned_key:
+        raise ValueError("bronze_key must be a non-empty string")
+    return f"s3://{cleaned_bucket}/{cleaned_key}"
+
+
+def compute_item_fingerprint(
+    title: str | None,
+    summary: str | None,
+    updated_at: datetime | None,
+) -> str:
+    """Compute a deterministic SHA-256 fingerprint over normalized `(title, summary, updated_at)`.
+
+    Shared across feed-poller dedup and Phase 1 processor change detection (D5).
+    """
+    norm_title = "" if title is None else " ".join(title.split())
+    norm_summary = "" if summary is None else " ".join(summary.split())
+    norm_updated = (
+        ""
+        if updated_at is None
+        else coerce_utc_datetime(updated_at, field_name="updated_at").isoformat()
+    )
+    canonical = json.dumps(
+        [norm_title, norm_summary, norm_updated],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def compute_emitted_key(feed_url: str, item_key: str, fingerprint: str) -> str:
+    """Compute a deterministic reconciliation `emitted_key` for an emitted feed item (§5.1)."""
+    payload = json.dumps(
+        [feed_url, item_key, fingerprint],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return f"feed:{hashlib.sha256(payload).hexdigest()}"
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedFeedItem:
+    """Normalized entry extracted from an RSS 2.0 or Atom 1.0 document."""
+
+    raw_url: str
+    feed_guid: str | None
+    title: str | None
+    summary: str | None
+    published_at: datetime | None
+    updated_at: datetime | None
+    categories: list[str]
+    item_key: str
+    fingerprint: str
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedFeed:
+    """Parsed feed metadata and normalized items."""
+
+    feed_url: str
+    feed_lang: str | None
+    items: list[ParsedFeedItem]
+
+
+@dataclass(frozen=True, slots=True)
+class FeedPollState:
+    """Persisted per-feed conditional GET state from `ctl.feed_poll_state`."""
+
+    feed_url: str
+    source_id: str
+    etag: str | None
+    last_modified: str | None
+    last_body_sha256: str | None
+    last_polled_at: datetime | None
+    last_http_status: int | None
+    next_poll_at: datetime | None
+    poll_interval_s: int
+    consecutive_failures: int
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class FeedPollResult:
+    """Outcome summary returned by `FeedPoller.poll_feed`."""
+
+    feed_url: str
+    source_id: str
+    http_status: int | None
+    not_modified: bool = False
+    unchanged_body: bool = False
+    body_sha256: str | None = None
+    bronze_key: str | None = None
+    bronze_pointer: str | None = None
+    items_parsed: int = 0
+    emitted: int = 0
+    skipped_unchanged: int = 0
+    error: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        """Return whether the feed poll completed without error."""
+        return self.error is None
+
+
+def parse_feed_bytes(raw_bytes: bytes, *, feed_url: str) -> ParsedFeed:
+    """Parse raw RSS 2.0 or Atom 1.0 feed bytes into a normalized `ParsedFeed`."""
+    if not raw_bytes or not raw_bytes.strip():
+        raise FeedParseError(f"Empty feed body for {feed_url!r}")
+
+    parsed = feedparser.parse(raw_bytes)
+    entries = list(parsed.get("entries", []))
+    version = str(parsed.get("version") or "")
+    if parsed.get("bozo") and not entries and not version:
+        bozo_exc = parsed.get("bozo_exception")
+        raise FeedParseError(f"Failed to parse feed {feed_url!r}: {bozo_exc}")
+
+    feed_meta = parsed.get("feed") or {}
+    feed_lang = _normalize_feed_lang(feed_meta.get("language"))
+
+    items: list[ParsedFeedItem] = []
+    seen_keys: set[str] = set()
+
+    for entry in entries:
+        raw_url = _extract_entry_link(entry, feed_url=feed_url)
+        if raw_url is None:
+            continue
+
+        item_key = normalize_url(raw_url)
+        if item_key in seen_keys:
+            continue
+        seen_keys.add(item_key)
+
+        raw_guid = dict.get(entry, "id") or dict.get(entry, "guid")
+        feed_guid = raw_guid.strip() if isinstance(raw_guid, str) and raw_guid.strip() else None
+
+        title = _clean_text(dict.get(entry, "title"))
+        raw_summary = dict.get(entry, "summary")
+        if raw_summary is None:
+            raw_summary = dict.get(entry, "description")
+        summary = _clean_text(raw_summary)
+
+        # Read directly via dict.get to avoid FeedParserDict's legacy updated<->published aliasing.
+        published_parsed = dict.get(entry, "published_parsed") or dict.get(entry, "created_parsed")
+        updated_parsed = dict.get(entry, "updated_parsed")
+        published_at = _struct_time_to_utc(published_parsed)
+        updated_at = _struct_time_to_utc(updated_parsed)
+
+        categories = _extract_entry_categories(entry)
+        fingerprint = compute_item_fingerprint(title, summary, updated_at)
+
+        items.append(
+            ParsedFeedItem(
+                raw_url=raw_url,
+                feed_guid=feed_guid,
+                title=title,
+                summary=summary,
+                published_at=published_at,
+                updated_at=updated_at,
+                categories=categories,
+                item_key=item_key,
+                fingerprint=fingerprint,
+            )
+        )
+
+    return ParsedFeed(feed_url=feed_url, feed_lang=feed_lang, items=items)
+
+
+def _ensure_connection_idle(conn: psycopg.Connection[Any]) -> None:
+    info = getattr(conn, "info", None)
+    status = getattr(info, "transaction_status", None)
+    if status is not None and status != psycopg.pq.TransactionStatus.IDLE:
+        raise RuntimeError(
+            "FeedPoller expects an IDLE Postgres connection so no transaction is held "
+            f"across HTTP, S3, or SQS calls (got {status!r})."
+        )
+
+
+def load_feed_poll_state(
+    conn: psycopg.Connection[Any],
+    feed_url: str,
+) -> FeedPollState | None:
+    """Load persisted poll state for `feed_url`, or return None if never polled."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT
+                feed_url,
+                source_id,
+                etag,
+                last_modified,
+                last_body_sha256,
+                last_polled_at,
+                last_http_status,
+                next_poll_at,
+                poll_interval_s,
+                consecutive_failures,
+                updated_at
+            FROM ctl.feed_poll_state
+            WHERE feed_url = %s;
+            """,
+            (feed_url,),
+        )
+        row = cur.fetchone()
+    if row is None:
+        return None
+    return FeedPollState(
+        feed_url=str(row[0]),
+        source_id=str(row[1]),
+        etag=str(row[2]) if row[2] is not None else None,
+        last_modified=str(row[3]) if row[3] is not None else None,
+        last_body_sha256=str(row[4]) if row[4] is not None else None,
+        last_polled_at=row[5],
+        last_http_status=int(row[6]) if row[6] is not None else None,
+        next_poll_at=row[7],
+        poll_interval_s=int(row[8]),
+        consecutive_failures=int(row[9]),
+        updated_at=row[10],
+    )
+
+
+def load_feed_seen_items(
+    conn: psycopg.Connection[Any],
+    feed_url: str,
+) -> dict[str, str]:
+    """Load `{item_key: item_fingerprint}` for all previously seen items of `feed_url`."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT item_key, item_fingerprint
+            FROM ctl.feed_seen_items
+            WHERE feed_url = %s;
+            """,
+            (feed_url,),
+        )
+        return {str(row[0]): str(row[1]) for row in cur.fetchall()}
+
+
+def _save_feed_poll_state(
+    conn: psycopg.Connection[Any],
+    *,
+    feed_url: str,
+    source_id: str,
+    etag: str | None,
+    last_modified: str | None,
+    last_body_sha256: str | None,
+    last_polled_at: datetime,
+    last_http_status: int | None,
+    next_poll_at: datetime,
+    poll_interval_s: int,
+    consecutive_failures: int,
+    seen_items: Sequence[ParsedFeedItem] = (),
+) -> None:
+    """Atomically upsert `ctl.feed_poll_state` and any seen items in one short transaction."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO ctl.feed_poll_state (
+                feed_url,
+                source_id,
+                etag,
+                last_modified,
+                last_body_sha256,
+                last_polled_at,
+                last_http_status,
+                next_poll_at,
+                poll_interval_s,
+                consecutive_failures,
+                updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (feed_url) DO UPDATE SET
+                source_id = EXCLUDED.source_id,
+                etag = EXCLUDED.etag,
+                last_modified = EXCLUDED.last_modified,
+                last_body_sha256 = EXCLUDED.last_body_sha256,
+                last_polled_at = EXCLUDED.last_polled_at,
+                last_http_status = EXCLUDED.last_http_status,
+                next_poll_at = EXCLUDED.next_poll_at,
+                poll_interval_s = EXCLUDED.poll_interval_s,
+                consecutive_failures = EXCLUDED.consecutive_failures,
+                updated_at = EXCLUDED.updated_at;
+            """,
+            (
+                feed_url,
+                source_id,
+                etag,
+                last_modified,
+                last_body_sha256,
+                last_polled_at,
+                last_http_status,
+                next_poll_at,
+                poll_interval_s,
+                consecutive_failures,
+                last_polled_at,
+            ),
+        )
+
+        if seen_items:
+            cur.executemany(
+                """
+                INSERT INTO ctl.feed_seen_items (
+                    feed_url,
+                    item_key,
+                    item_fingerprint,
+                    first_seen_at,
+                    last_seen_at
+                )
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (feed_url, item_key) DO UPDATE SET
+                    item_fingerprint = EXCLUDED.item_fingerprint,
+                    last_seen_at = EXCLUDED.last_seen_at;
+                """,
+                [
+                    (
+                        feed_url,
+                        item.item_key,
+                        item.fingerprint,
+                        last_polled_at,
+                        last_polled_at,
+                    )
+                    for item in seen_items
+                ],
+            )
+
+
+class FeedPoller:
+    """Polls curated RSS/Atom feeds with conditional GET, bronze archival, and SQS emission."""
+
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        *,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        self.settings = settings or get_settings()
+        self._owns_http_client = http_client is None
+        self._http_client = (
+            http_client
+            if http_client is not None
+            else httpx.Client(
+                timeout=self.settings.http_timeout_seconds,
+                follow_redirects=True,
+            )
+        )
+
+    def close(self) -> None:
+        """Close the underlying HTTP client if owned by this poller."""
+        if self._owns_http_client:
+            self._http_client.close()
+
+    def __enter__(self) -> FeedPoller:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def poll_feed(
+        self,
+        conn: psycopg.Connection[Any],
+        s3_client: S3PutObjectClient,
+        sqs_client: SQSSendMessageClient,
+        *,
+        publisher: PublisherConfig,
+        feed_url: str,
+        queue_url: str,
+        bronze_bucket: str,
+        now: datetime | None = None,
+    ) -> FeedPollResult:
+        """Poll a single feed, archiving changed bodies to bronze and emitting new/changed items."""
+        _ensure_connection_idle(conn)
+        polled_at = (
+            coerce_utc_datetime(now, field_name="now") if now is not None else datetime.now(UTC)
+        )
+
+        state = load_feed_poll_state(conn, feed_url)
+        poll_interval_s = (
+            state.poll_interval_s if state is not None else self.settings.feed_poll_interval_seconds
+        )
+        next_poll_at = polled_at + timedelta(seconds=poll_interval_s)
+
+        headers: dict[str, str] = {
+            "User-Agent": self.settings.user_agent,
+            "Accept": _FEED_ACCEPT_HEADER,
+        }
+        if state is not None:
+            if state.etag:
+                headers["If-None-Match"] = state.etag
+            if state.last_modified:
+                headers["If-Modified-Since"] = state.last_modified
+
+        try:
+            response = self._http_client.get(feed_url, headers=headers)
+        except httpx.HTTPError as exc:
+            failures = (state.consecutive_failures if state is not None else 0) + 1
+            _save_feed_poll_state(
+                conn,
+                feed_url=feed_url,
+                source_id=publisher.id,
+                etag=state.etag if state is not None else None,
+                last_modified=state.last_modified if state is not None else None,
+                last_body_sha256=state.last_body_sha256 if state is not None else None,
+                last_polled_at=polled_at,
+                last_http_status=None,
+                next_poll_at=next_poll_at,
+                poll_interval_s=poll_interval_s,
+                consecutive_failures=failures,
+            )
+            return FeedPollResult(
+                feed_url=feed_url,
+                source_id=publisher.id,
+                http_status=None,
+                error=f"HTTP request failed: {exc}",
+            )
+
+        status_code = response.status_code
+        response_etag = response.headers.get("etag")
+        response_last_modified = response.headers.get("last-modified")
+
+        if status_code == 304:
+            effective_etag = (
+                response_etag
+                if response_etag is not None
+                else (state.etag if state is not None else None)
+            )
+            effective_last_modified = (
+                response_last_modified
+                if response_last_modified is not None
+                else (state.last_modified if state is not None else None)
+            )
+            _save_feed_poll_state(
+                conn,
+                feed_url=feed_url,
+                source_id=publisher.id,
+                etag=effective_etag,
+                last_modified=effective_last_modified,
+                last_body_sha256=state.last_body_sha256 if state is not None else None,
+                last_polled_at=polled_at,
+                last_http_status=304,
+                next_poll_at=next_poll_at,
+                poll_interval_s=poll_interval_s,
+                consecutive_failures=0,
+            )
+            return FeedPollResult(
+                feed_url=feed_url,
+                source_id=publisher.id,
+                http_status=304,
+                not_modified=True,
+                body_sha256=state.last_body_sha256 if state is not None else None,
+            )
+
+        if status_code != 200:
+            failures = (state.consecutive_failures if state is not None else 0) + 1
+            _save_feed_poll_state(
+                conn,
+                feed_url=feed_url,
+                source_id=publisher.id,
+                etag=state.etag if state is not None else None,
+                last_modified=state.last_modified if state is not None else None,
+                last_body_sha256=state.last_body_sha256 if state is not None else None,
+                last_polled_at=polled_at,
+                last_http_status=status_code,
+                next_poll_at=next_poll_at,
+                poll_interval_s=poll_interval_s,
+                consecutive_failures=failures,
+            )
+            return FeedPollResult(
+                feed_url=feed_url,
+                source_id=publisher.id,
+                http_status=status_code,
+                error=f"Unexpected HTTP status {status_code}",
+            )
+
+        raw_bytes = response.content
+        body_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+        effective_etag = (
+            response_etag
+            if response_etag is not None
+            else (state.etag if state is not None else None)
+        )
+        effective_last_modified = (
+            response_last_modified
+            if response_last_modified is not None
+            else (state.last_modified if state is not None else None)
+        )
+
+        if state is not None and state.last_body_sha256 == body_sha256:
+            _save_feed_poll_state(
+                conn,
+                feed_url=feed_url,
+                source_id=publisher.id,
+                etag=effective_etag,
+                last_modified=effective_last_modified,
+                last_body_sha256=body_sha256,
+                last_polled_at=polled_at,
+                last_http_status=200,
+                next_poll_at=next_poll_at,
+                poll_interval_s=poll_interval_s,
+                consecutive_failures=0,
+            )
+            return FeedPollResult(
+                feed_url=feed_url,
+                source_id=publisher.id,
+                http_status=200,
+                unchanged_body=True,
+                body_sha256=body_sha256,
+            )
+
+        feed_host = extract_url_host(feed_url)
+        bronze_key = build_bronze_key("feed", feed_host, polled_at, body_sha256)
+        bronze_pointer = build_bronze_pointer(bronze_bucket, bronze_key)
+        compressed_body = gzip.compress(raw_bytes, mtime=0)
+        content_type = response.headers.get("content-type", "application/xml").split(";")[0].strip()
+        if not content_type:
+            content_type = "application/xml"
+
+        s3_client.put_object(
+            Bucket=bronze_bucket,
+            Key=bronze_key,
+            Body=compressed_body,
+            ContentType=content_type,
+            ContentEncoding="gzip",
+        )
+
+        try:
+            parsed = parse_feed_bytes(raw_bytes, feed_url=feed_url)
+        except FeedParseError as exc:
+            failures = (state.consecutive_failures if state is not None else 0) + 1
+            _save_feed_poll_state(
+                conn,
+                feed_url=feed_url,
+                source_id=publisher.id,
+                etag=state.etag if state is not None else None,
+                last_modified=state.last_modified if state is not None else None,
+                last_body_sha256=state.last_body_sha256 if state is not None else None,
+                last_polled_at=polled_at,
+                last_http_status=200,
+                next_poll_at=next_poll_at,
+                poll_interval_s=poll_interval_s,
+                consecutive_failures=failures,
+            )
+            return FeedPollResult(
+                feed_url=feed_url,
+                source_id=publisher.id,
+                http_status=200,
+                body_sha256=body_sha256,
+                bronze_key=bronze_key,
+                bronze_pointer=bronze_pointer,
+                error=str(exc),
+            )
+
+        seen_fingerprints = load_feed_seen_items(conn, feed_url)
+
+        emitted_count = 0
+        skipped_unchanged = 0
+        for item in parsed.items:
+            if seen_fingerprints.get(item.item_key) == item.fingerprint:
+                skipped_unchanged += 1
+                continue
+
+            message = ProcessMessage(
+                kind="feed_item",
+                source_id=publisher.id,
+                raw_url=item.raw_url,
+                bronze_pointer=bronze_pointer,
+                feed_url=feed_url,
+                feed_guid=item.feed_guid,
+                title=item.title,
+                summary=item.summary,
+                published_at=item.published_at,
+                updated_at=item.updated_at,
+                categories=item.categories,
+                feed_lang=parsed.feed_lang,
+                discovered_at=polled_at,
+                emitted_key=compute_emitted_key(feed_url, item.item_key, item.fingerprint),
+            )
+            sqs_client.send_message(
+                QueueUrl=queue_url,
+                MessageBody=message.model_dump_json(),
+            )
+            emitted_count += 1
+
+        _save_feed_poll_state(
+            conn,
+            feed_url=feed_url,
+            source_id=publisher.id,
+            etag=effective_etag,
+            last_modified=effective_last_modified,
+            last_body_sha256=body_sha256,
+            last_polled_at=polled_at,
+            last_http_status=200,
+            next_poll_at=next_poll_at,
+            poll_interval_s=poll_interval_s,
+            consecutive_failures=0,
+            seen_items=parsed.items,
+        )
+
+        return FeedPollResult(
+            feed_url=feed_url,
+            source_id=publisher.id,
+            http_status=200,
+            body_sha256=body_sha256,
+            bronze_key=bronze_key,
+            bronze_pointer=bronze_pointer,
+            items_parsed=len(parsed.items),
+            emitted=emitted_count,
+            skipped_unchanged=skipped_unchanged,
+        )
+
+    def poll_all_feeds(
+        self,
+        conn: psycopg.Connection[Any],
+        s3_client: S3PutObjectClient,
+        sqs_client: SQSSendMessageClient,
+        *,
+        seed_config: SeedConfig,
+        queue_url: str,
+        bronze_bucket: str,
+        now: datetime | None = None,
+    ) -> list[FeedPollResult]:
+        """Poll every feed declared across all publishers in `seed_config`."""
+        results: list[FeedPollResult] = []
+        for publisher in seed_config.publishers:
+            for feed_url in publisher.feeds:
+                result = self.poll_feed(
+                    conn,
+                    s3_client,
+                    sqs_client,
+                    publisher=publisher,
+                    feed_url=feed_url,
+                    queue_url=queue_url,
+                    bronze_bucket=bronze_bucket,
+                    now=now,
+                )
+                results.append(result)
+        return results
+
+
+def run_feed_poller_loop(
+    *,
+    settings: Settings | None = None,
+    once: bool = False,
+    interval_seconds: int | None = None,
+    stop_event: threading.Event | None = None,
+    http_client: httpx.Client | None = None,
+) -> int:
+    """Run the feed-poller service periodically (or once with `once=True`)."""
+    cfg = settings or get_settings()
+    sleep_seconds = (
+        interval_seconds if interval_seconds is not None else cfg.feed_poll_interval_seconds
+    )
+    if sleep_seconds < 1:
+        raise ValueError(f"interval_seconds must be >= 1, got {sleep_seconds!r}")
+
+    seed_config = load_seed_config(cfg.seeds_dir)
+    s3_client = create_s3_client(cfg)
+    sqs_client = create_sqs_client(cfg)
+    queue_url = sqs_client.get_queue_url(QueueName=cfg.queue_process)["QueueUrl"]
+
+    shutdown = stop_event or threading.Event()
+    install_signals = stop_event is None and threading.current_thread() is threading.main_thread()
+    if install_signals:
+
+        def _handle_shutdown(_signum: int, _frame: FrameType | None) -> None:
+            shutdown.set()
+
+        signal.signal(signal.SIGTERM, _handle_shutdown)
+        signal.signal(signal.SIGINT, _handle_shutdown)
+
+    with FeedPoller(cfg, http_client=http_client) as poller:
+        while not shutdown.is_set():
+            with psycopg.connect(cfg.database_url) as conn:
+                results = poller.poll_all_feeds(
+                    conn,
+                    s3_client,
+                    sqs_client,
+                    seed_config=seed_config,
+                    queue_url=queue_url,
+                    bronze_bucket=cfg.bronze_bucket,
+                )
+
+            for res in results:
+                if res.error is not None:
+                    logger.warning(
+                        "Feed poll failed: source=%s feed=%s status=%s error=%s",
+                        res.source_id,
+                        res.feed_url,
+                        res.http_status,
+                        res.error,
+                    )
+                else:
+                    logger.info(
+                        "Feed polled: source=%s feed=%s status=%s not_modified=%s "
+                        "unchanged_body=%s parsed=%d emitted=%d skipped=%d",
+                        res.source_id,
+                        res.feed_url,
+                        res.http_status,
+                        res.not_modified,
+                        res.unchanged_body,
+                        res.items_parsed,
+                        res.emitted,
+                        res.skipped_unchanged,
+                    )
+
+            if once:
+                break
+            shutdown.wait(timeout=sleep_seconds)
+
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for `nse feed-poller`."""
+    parser = argparse.ArgumentParser(
+        prog="nse feed-poller",
+        description="Poll curated RSS/Atom feeds with conditional GET and bronze archival.",
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Run a single poll pass across all configured feeds and exit.",
+    )
+    parser.add_argument(
+        "--interval",
+        type=int,
+        default=None,
+        help="Seconds to sleep between poll passes (defaults to NSE_FEED_POLL_INTERVAL_SECONDS).",
+    )
+    args = parser.parse_args(argv)
+    return run_feed_poller_loop(once=args.once, interval_seconds=args.interval)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

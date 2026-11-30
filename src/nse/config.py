@@ -8,6 +8,11 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEFAULT_USER_AGENT = (
+    "NewsSearchEngineBot/0.1 "
+    "(+https://github.com/loic-brissot/news-search-engine; contact@news-search-engine.local)"
+)
+
 
 def _default_seeds_dir() -> Path:
     """Locate the default seeds directory for both source checkouts and container images."""
@@ -77,6 +82,11 @@ class Settings(BaseSettings):
 
     # Local ONNX embedding model directory (D14)
     embedding_model_dir: Path = Field(default_factory=_default_embedding_model_dir)
+
+    # HTTP polling and fetching (D5)
+    user_agent: str = Field(default=DEFAULT_USER_AGENT, min_length=1)
+    feed_poll_interval_seconds: int = Field(default=300, ge=1)
+    http_timeout_seconds: float = Field(default=15.0, gt=0.0)
 
     # API server
     api_host: str = Field(default="0.0.0.0")

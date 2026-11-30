@@ -18,9 +18,9 @@ import nse
 from nse.config import get_settings
 from nse.db.migrate import main as migrate_main
 from nse.local_stack import main as local_stack_main
+from nse.workers.feed_poller import main as feed_poller_main
 
 PLANNED_ROLES = (
-    "feed-poller",
     "article-fetcher",
     "processor",
     "indexer",
@@ -93,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "role",
-        choices=["migrate", "bootstrap", "api", *PLANNED_ROLES],
+        choices=["migrate", "bootstrap", "api", "feed-poller", *PLANNED_ROLES],
         help="Service role to run.",
     )
     parser.add_argument(
@@ -110,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.role == "api":
         settings = get_settings()
         return _serve_api(settings.api_host, settings.api_port, settings.database_url)
+    if args.role == "feed-poller":
+        return feed_poller_main(args.role_args)
 
     print(
         f"Service role {args.role!r} is registered in the unified image entrypoint "
