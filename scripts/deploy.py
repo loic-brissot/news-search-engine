@@ -13,13 +13,16 @@ import sys
 import tempfile
 import time
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import boto3
+import yaml
 from botocore.exceptions import BotoCoreError, ClientError
+
+from nse.config import validate_retention_config
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
@@ -28,6 +31,64 @@ DEFAULT_COMPOSE_PATH = REPO_ROOT / "deploy" / "compose.yaml"
 REQUIRED_PROFILE = "news-search-engine-mfa"
 AWS_REGION = "eu-west-1"
 _SEMVER_TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$")
+_COMPOSE_DEFAULT_RE = re.compile(r"^\$\{[A-Za-z0-9_]+:-([^}]+)\}$")
+
+
+def _parse_compose_int_setting(
+    compose_env: Mapping[str, Any],
+    var_name: str,
+    *,
+    default: int,
+    env: Mapping[str, str],
+) -> int:
+    raw_env = env.get(var_name)
+    if raw_env is not None and raw_env.strip():
+        try:
+            return int(raw_env.strip())
+        except ValueError as exc:
+            raise ValueError(f"{var_name} must be an integer, got {raw_env!r}") from exc
+
+    raw_compose = compose_env.get(var_name)
+    if raw_compose is None:
+        return default
+    if isinstance(raw_compose, int) and not isinstance(raw_compose, bool):
+        return raw_compose
+
+    text = str(raw_compose).strip()
+    match = _COMPOSE_DEFAULT_RE.match(text)
+    if match:
+        text = match.group(1).strip()
+    try:
+        return int(text)
+    except ValueError as exc:
+        raise ValueError(
+            f"Compose {var_name} must resolve to an integer, got {raw_compose!r}"
+        ) from exc
+
+
+def validate_deploy_retention(
+    compose_path: Path = DEFAULT_COMPOSE_PATH,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> tuple[int, int]:
+    """Validate that body retention >= serving window before deploying (§4.4, §6)."""
+    target_env = os.environ if env is None else env
+    compose_data = yaml.safe_load(compose_path.read_text(encoding="utf-8")) or {}
+    compose_env = compose_data.get("x-nse-env") or {}
+    body_days = _parse_compose_int_setting(
+        compose_env,
+        "NSE_LAKE_BODIES_RETENTION_DAYS",
+        default=30,
+        env=target_env,
+    )
+    serve_days = _parse_compose_int_setting(
+        compose_env,
+        "NSE_SERVE_RETENTION_DAYS",
+        default=30,
+        env=target_env,
+    )
+    validate_retention_config(body_days, serve_days)
+    return body_days, serve_days
 
 
 @dataclass(frozen=True, slots=True)
@@ -506,13 +567,19 @@ def run_deploy(
     skip_smoke: bool = False,
 ) -> int:
     """Execute the full deploy / rollback workflow."""
-    auth_proc = subprocess.run(["bash", str(SCRIPTS_DIR / "check_aws_auth.sh")], cwd=REPO_ROOT)
-    if auth_proc.returncode != 0:
-        return auth_proc.returncode
-
     if not compose_path.is_file():
         print(f"ERROR: Missing compose file {compose_path}", file=sys.stderr)
         return 1
+
+    try:
+        validate_deploy_retention(compose_path)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    auth_proc = subprocess.run(["bash", str(SCRIPTS_DIR / "check_aws_auth.sh")], cwd=REPO_ROOT)
+    if auth_proc.returncode != 0:
+        return auth_proc.returncode
 
     try:
         profile = ensure_aws_profile()

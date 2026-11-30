@@ -28,17 +28,17 @@ Retention (section 4.4): `serve` 30 days by weekly DROP PARTITION, `ctl` registr
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Expired weekly `serve` partitions are dropped, `ctl` registry and alias rows older than 90 days and `ops` rows older than 7 days are deleted (integration test)
-- [ ] #2 A deploy fails when body retention is shorter than the serving window
-- [ ] #3 `nse-admin rebuild serve` recreates `serve.articles` from silver with the same article IDs and versions as before (integration test)
-- [ ] #4 `nse-admin restore ctl` restores `ctl` from the latest dump, and API keys survive a `serve` rebuild
-- [ ] #5 Runbooks for the rebuild and the restore are in `docs/runbooks/`
+- [x] #1 Expired weekly `serve` partitions are dropped, `ctl` registry and alias rows older than 90 days and `ops` rows older than 7 days are deleted (integration test)
+- [x] #2 A deploy fails when body retention is shorter than the serving window
+- [x] #3 `nse-admin rebuild serve` recreates `serve.articles` from silver with the same article IDs and versions as before (integration test)
+- [x] #4 `nse-admin restore ctl` restores `ctl` from the latest dump, and API keys survive a `serve` rebuild
+- [x] #5 Runbooks for the rebuild and the restore are in `docs/runbooks/`
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

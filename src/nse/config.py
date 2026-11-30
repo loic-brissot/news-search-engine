@@ -47,6 +47,23 @@ def _default_lid_model_path() -> Path:
     return Path("models") / "lid.176.ftz"
 
 
+def validate_retention_config(
+    body_retention_days: int,
+    serve_retention_days: int,
+) -> None:
+    """Enforce body retention >= serving window (§4.4, §6)."""
+    if isinstance(body_retention_days, bool) or body_retention_days < 1:
+        raise ValueError(f"lake_bodies_retention_days must be >= 1, got {body_retention_days!r}")
+    if isinstance(serve_retention_days, bool) or serve_retention_days < 1:
+        raise ValueError(f"serve_retention_days must be >= 1, got {serve_retention_days!r}")
+    if body_retention_days < serve_retention_days:
+        raise ValueError(
+            f"Invalid retention configuration: lake_bodies_retention_days "
+            f"({body_retention_days}) must be >= serve_retention_days "
+            f"({serve_retention_days}) so serve.articles can be rebuilt with full fidelity."
+        )
+
+
 class Settings(BaseSettings):
     """Application settings with defaults matching the local development stack."""
 
@@ -97,6 +114,11 @@ class Settings(BaseSettings):
     lake_fetch_log_retention_days: int = Field(default=30, ge=1)
     lake_rejections_retention_days: int = Field(default=30, ge=1)
 
+    # Postgres retention windows (§4.4, §6)
+    serve_retention_days: int = Field(default=30, ge=1)
+    ctl_retention_days: int = Field(default=90, ge=1)
+    ops_retention_days: int = Field(default=7, ge=1)
+
     # Seed configuration
     seeds_dir: Path = Field(default_factory=_default_seeds_dir)
 
@@ -131,6 +153,10 @@ class Settings(BaseSettings):
                 self.aws_endpoint_url = None
             else:
                 self.aws_endpoint_url = f"http://localhost:{self.moto_port}"
+        validate_retention_config(
+            self.lake_bodies_retention_days,
+            self.serve_retention_days,
+        )
         return self
 
     @property

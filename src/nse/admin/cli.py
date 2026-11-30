@@ -14,6 +14,7 @@ from nse.admin.apikeys import ApiKeyRecord, create_api_key, list_api_keys, revok
 from nse.admin.dlq import DLQ_QUEUE_CHOICES, run_dlq_redrive
 from nse.admin.lake import run_lake_replay
 from nse.admin.quarantine import run_quarantine_replay
+from nse.admin.rebuild import run_rebuild_serve, run_restore_ctl
 from nse.config import get_settings
 from nse.lake.committer import LakeGapError
 
@@ -308,6 +309,48 @@ def _handle_lake_replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def _handle_rebuild_serve(args: argparse.Namespace) -> int:
+    database_url: str | None = getattr(args, "database_url", None)
+    result = run_rebuild_serve(
+        days=args.days,
+        dry_run=args.dry_run,
+        database_url=database_url,
+    )
+    if args.as_json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        mode = "DRY RUN " if result.dry_run else ""
+        print(
+            f"{mode}Rebuild serve.articles (cutoff={result.cutoff_day.isoformat()}): "
+            f"scanned={result.silver_articles_scanned} "
+            f"deduped={result.deduplicated_articles} "
+            f"skipped_blocked={result.skipped_blocked} "
+            f"rebuilt={result.rows_rebuilt} "
+            f"body_fts={result.rows_with_body_fts}"
+        )
+    return 0
+
+
+def _handle_restore_ctl(args: argparse.Namespace) -> int:
+    database_url: str | None = getattr(args, "database_url", None)
+    result = run_restore_ctl(
+        key=args.key,
+        dry_run=args.dry_run,
+        database_url=database_url,
+    )
+    if args.as_json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        mode = "DRY RUN " if result.dry_run else ""
+        print(
+            f"{mode}Restore ctl from s3://{result.bucket}/{result.key}: "
+            f"compressed={result.compressed_bytes}B "
+            f"uncompressed={result.uncompressed_bytes}B "
+            f"restored={result.restored}"
+        )
+    return 0
+
+
 def _register_quarantine_commands(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     db_parent: argparse.ArgumentParser,
@@ -452,6 +495,81 @@ def _register_lake_commands(
     replay_parser.set_defaults(handler=_handle_lake_replay)
 
 
+def _register_rebuild_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+    db_parent: argparse.ArgumentParser,
+) -> None:
+    rebuild_parser = subparsers.add_parser(
+        "rebuild",
+        parents=[db_parent],
+        help="Rebuild disposable serving projections from the silver lake.",
+    )
+    rebuild_subparsers = rebuild_parser.add_subparsers(
+        dest="rebuild_command",
+        required=True,
+    )
+    serve_parser = rebuild_subparsers.add_parser(
+        "serve",
+        parents=[db_parent],
+        help="Truncate and rebuild serve.articles from silver.articles + silver.article_bodies.",
+    )
+    serve_parser.add_argument(
+        "--days",
+        type=int,
+        default=None,
+        help="Serving retention window in days (defaults to NSE_SERVE_RETENTION_DAYS, 30).",
+    )
+    serve_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Inspect silver tables and report counts without modifying serve.articles.",
+    )
+    serve_parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="Emit machine-readable JSON output.",
+    )
+    serve_parser.set_defaults(handler=_handle_rebuild_serve)
+
+
+def _register_restore_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+    db_parent: argparse.ArgumentParser,
+) -> None:
+    restore_parser = subparsers.add_parser(
+        "restore",
+        parents=[db_parent],
+        help="Restore Postgres state from S3 backups.",
+    )
+    restore_subparsers = restore_parser.add_subparsers(
+        dest="restore_command",
+        required=True,
+    )
+    ctl_parser = restore_subparsers.add_parser(
+        "ctl",
+        parents=[db_parent],
+        help="Restore the ctl Postgres schema from the latest (or specified) S3 ctl-dumps/ dump.",
+    )
+    ctl_parser.add_argument(
+        "--key",
+        default=None,
+        help="Optional S3 key (or s3:// URI) under the lake bucket; defaults to latest dump.",
+    )
+    ctl_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Download and validate the dump without applying it to Postgres.",
+    )
+    ctl_parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="Emit machine-readable JSON output.",
+    )
+    ctl_parser.set_defaults(handler=_handle_restore_ctl)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the extensible `nse-admin` CLI argument parser."""
     db_parent = argparse.ArgumentParser(add_help=False)
@@ -475,6 +593,8 @@ def build_parser() -> argparse.ArgumentParser:
     _register_quarantine_commands(subparsers, db_parent)
     _register_dlq_commands(subparsers)
     _register_lake_commands(subparsers, db_parent)
+    _register_rebuild_commands(subparsers, db_parent)
+    _register_restore_commands(subparsers, db_parent)
     return parser
 
 

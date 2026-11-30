@@ -20,6 +20,7 @@ from pyiceberg.expressions import And, BooleanExpression, EqualTo, GreaterThanOr
 from pyiceberg.table import Table
 
 from nse.config import Settings, get_settings
+from nse.db.retention import PostgresRetentionReport, run_postgres_retention
 from nse.lake.tables import (
     SILVER_TABLE_NAMES,
     WATERMARK_PROPERTY,
@@ -155,6 +156,7 @@ class DailyMaintenanceReport:
     vacuums: tuple[VacuumResult, ...]
     health_records: tuple[LakeHealthRecord, ...]
     ctl_dump: CtlDumpResult
+    postgres_retention: PostgresRetentionReport | None = None
 
 
 def _eq_expr(column: str, value: Any) -> BooleanExpression:
@@ -746,7 +748,16 @@ def run_daily_maintenance(
                 )
             )
 
-    # 4. Daily pg_dump -n ctl to S3.
+    # 4. Postgres retention across serve (30d), ctl (90d), and ops (7d) (§4.4).
+    postgres_retention = run_postgres_retention(
+        conn,
+        now=now_utc,
+        serve_retention_days=cfg.serve_retention_days,
+        ctl_retention_days=cfg.ctl_retention_days,
+        ops_retention_days=cfg.ops_retention_days,
+    )
+
+    # 5. Daily pg_dump -n ctl to S3.
     ctl_dump = dump_ctl_schema_to_s3(
         cfg.database_url,
         s3_client,
@@ -755,7 +766,7 @@ def run_daily_maintenance(
         dump_runner=dump_runner,
     )
 
-    # 5. Record lake health metrics in ops.lake_health (after compaction, retention, VACUUM, dump).
+    # 6. Record lake health metrics in ops.lake_health (after compaction, retention, VACUUM, dump).
     health_records = collect_and_record_lake_health(
         conn,
         catalog,
@@ -768,9 +779,11 @@ def run_daily_maintenance(
     )
 
     logger.info(
-        "Daily lake maintenance completed: compacted_day=%s ctl_dump=%s",
+        "Daily lake maintenance completed: compacted_day=%s ctl_dump=%s "
+        "dropped_serve_partitions=%d",
         yesterday_utc.isoformat(),
         ctl_dump.key,
+        len(postgres_retention.dropped_serve_partitions),
     )
     return DailyMaintenanceReport(
         ran_at=now_utc,
@@ -780,6 +793,7 @@ def run_daily_maintenance(
         vacuums=tuple(vacuums),
         health_records=tuple(health_records),
         ctl_dump=ctl_dump,
+        postgres_retention=postgres_retention,
     )
 
 
