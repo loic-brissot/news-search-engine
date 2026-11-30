@@ -143,9 +143,15 @@ def _mark_phase2_skipped(conn: psycopg.Connection[Any], article_id: str) -> None
             """
             UPDATE ctl.article_registry
             SET phase2_state = 'skipped',
+                phase2_due_at = NULL,
+                phase2_recheck_done = CASE
+                    WHEN phase2_state = 'recheck_enqueued' THEN TRUE
+                    ELSE phase2_recheck_done
+                END,
+                phase2_updated_at = now(),
                 updated_at = now()
             WHERE article_id = %s
-              AND phase2_state IN ('pending', 'enqueued');
+              AND phase2_state IN ('pending', 'enqueued', 'recheck_enqueued');
             """,
             (article_id,),
         )

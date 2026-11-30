@@ -36,6 +36,12 @@ from nse.staging.commit import (
     stage_snapshot,
 )
 from nse.staging.keys import coerce_utc_datetime
+from nse.staging.phase2_outbox import (
+    SQSArticleFetchSendClient,
+    compute_body_content_hash,
+    enqueue_phase2_if_pending,
+    should_skip_unchanged_body,
+)
 from nse.urls.identity import ArticleIdentity, resolve_or_create_article_identity
 from nse.urls.normalize import InvalidUrlError, extract_url_host, normalize_url
 from nse.workers.feed_poller import compute_item_fingerprint
@@ -92,6 +98,15 @@ class ProcessorBatchResult:
     deferred: int = 0
     failed: int = 0
     results: tuple[Phase1Result, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Phase2BodyCheckResult:
+    """Outcome of checking whether a Phase 2 article body hash changed."""
+
+    status: Literal["unchanged", "changed"]
+    article_id: str
+    content_hash: str
 
 
 def _clean_optional_text(value: str | None) -> str | None:
@@ -220,6 +235,8 @@ class Phase1Processor:
         embedder: Embedder,
         staging_bucket: str,
         pipeline_version: str = nse.__version__,
+        sqs_client: SQSArticleFetchSendClient | None = None,
+        article_fetch_queue_url: str | None = None,
     ) -> None:
         if not staging_bucket or not staging_bucket.strip():
             raise ValueError("staging_bucket must be a non-empty string")
@@ -229,6 +246,12 @@ class Phase1Processor:
         self.embedder = embedder
         self.staging_bucket = staging_bucket.strip()
         self.pipeline_version = pipeline_version.strip()
+        self.sqs_client = sqs_client
+        self.article_fetch_queue_url = (
+            article_fetch_queue_url.strip()
+            if article_fetch_queue_url is not None and article_fetch_queue_url.strip()
+            else None
+        )
 
     def process_feed_item(
         self,
@@ -237,6 +260,9 @@ class Phase1Processor:
         message: ProcessMessage,
         *,
         now: datetime | None = None,
+        sqs_client: SQSArticleFetchSendClient | None = None,
+        article_fetch_queue_url: str | None = None,
+        enqueue_phase2: bool = True,
     ) -> Phase1Result:
         """Validate, resolve identity, embed, and stage a Phase 1 `feed_item` message."""
         if message.kind != "feed_item":
@@ -349,7 +375,26 @@ class Phase1Processor:
             build_snapshot=_build_snapshot,
             set_phase2_pending=True,
             feed_fingerprint=fingerprint,
+            source_id=publisher.id,
+            raw_url=identity.normalized_url,
         )
+
+        effective_sqs = sqs_client if sqs_client is not None else self.sqs_client
+        effective_fetch_url = (
+            article_fetch_queue_url
+            if article_fetch_queue_url is not None
+            else self.article_fetch_queue_url
+        )
+        if enqueue_phase2 and effective_sqs is not None and effective_fetch_url is not None:
+            enqueue_phase2_if_pending(
+                conn,
+                effective_sqs,
+                effective_fetch_url,
+                article_id=identity.article_id,
+                raw_url=identity.normalized_url,
+                source_id=publisher.id,
+                now=staged_at,
+            )
 
         return Phase1Result(
             status="staged",
@@ -359,6 +404,74 @@ class Phase1Processor:
             reason=None,
             snapshot=built_snapshot,
         )
+
+
+def handle_phase2_body_check(
+    conn: psycopg.Connection[Any],
+    *,
+    article_id: str,
+    body_text: str | None = None,
+    content_hash: str | None = None,
+    is_recheck: bool = False,
+    now: datetime | None = None,
+) -> Phase2BodyCheckResult:
+    """Check whether an extracted Phase 2 body hash matches `last_body_content_hash`.
+
+    When unchanged, creates NO new version in `ops.staged_log` or `ctl.article_registry`
+    and completes a pending +24h re-check by freezing the article.
+    """
+    if content_hash is not None:
+        resolved_hash = content_hash.strip()
+    elif body_text is not None:
+        resolved_hash = compute_body_content_hash(body_text)
+    else:
+        raise ValueError("Either body_text or content_hash must be provided")
+    if not resolved_hash:
+        raise ValueError("content_hash must be non-empty")
+
+    if should_skip_unchanged_body(
+        conn,
+        article_id,
+        resolved_hash,
+        is_recheck=is_recheck,
+        now=now,
+    ):
+        return Phase2BodyCheckResult(
+            status="unchanged",
+            article_id=article_id,
+            content_hash=resolved_hash,
+        )
+    return Phase2BodyCheckResult(
+        status="changed",
+        article_id=article_id,
+        content_hash=resolved_hash,
+    )
+
+
+def process_article_page_dedup(
+    conn: psycopg.Connection[Any],
+    message: ProcessMessage,
+    *,
+    body_text: str | None = None,
+    content_hash: str | None = None,
+    is_recheck: bool = False,
+    now: datetime | None = None,
+) -> Phase2BodyCheckResult:
+    """Check an `article_page` `ProcessMessage` for unchanged body `content_hash`."""
+    if message.kind != "article_page":
+        raise ValueError(
+            f"process_article_page_dedup only handles kind='article_page', got {message.kind!r}"
+        )
+    if not message.article_id:
+        raise ValueError("article_page ProcessMessage must include article_id")
+    return handle_phase2_body_check(
+        conn,
+        article_id=message.article_id,
+        body_text=body_text,
+        content_hash=content_hash,
+        is_recheck=is_recheck,
+        now=now,
+    )
 
 
 def process_feed_item(
@@ -520,10 +633,15 @@ def run_processor_loop(
     s3_client = create_s3_client(cfg)
     sqs_client = create_sqs_client(cfg)
     queue_url = sqs_client.get_queue_url(QueueName=cfg.queue_process)["QueueUrl"]
+    article_fetch_queue_url = sqs_client.get_queue_url(QueueName=cfg.queue_article_fetch)[
+        "QueueUrl"
+    ]
     processor = Phase1Processor(
         seed_config=seed_config,
         embedder=active_embedder,
         staging_bucket=cfg.staging_bucket,
+        sqs_client=sqs_client,
+        article_fetch_queue_url=article_fetch_queue_url,
     )
 
     shutdown = stop_event or threading.Event()

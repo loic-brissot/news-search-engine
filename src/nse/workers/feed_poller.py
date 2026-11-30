@@ -12,7 +12,7 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
@@ -31,6 +31,14 @@ from nse.local_stack import create_s3_client, create_sqs_client
 from nse.politeness import PolitenessClient
 from nse.seeds import PublisherConfig, SeedConfig, load_seed_config
 from nse.staging.keys import coerce_utc_datetime
+from nse.staging.phase2_outbox import (
+    DEFAULT_PHASE2_ENQUEUED_STALE_AFTER,
+    DEFAULT_PHASE2_PENDING_STALE_AFTER,
+    DEFAULT_PHASE2_SWEEP_BATCH_SIZE,
+    Phase2SweepReport,
+    SQSArticleFetchSendClient,
+    sweep_phase2_outbox,
+)
 from nse.urls.normalize import InvalidUrlError, extract_url_host, normalize_url
 
 logger = logging.getLogger(__name__)
@@ -46,6 +54,7 @@ FAILING_POLL_INTERVAL_SECONDS = 3600
 DEAD_FEED_4XX_AGE = timedelta(days=7)
 DEAD_FEED_DISABLED_REASON = "http_4xx_7d"
 DEFAULT_HEALTH_CHECK_INTERVAL = timedelta(hours=24)
+DEFAULT_PHASE2_SWEEP_INTERVAL = timedelta(minutes=5)
 DEFAULT_LOOP_TICK_SECONDS = 60
 
 _VALID_BRONZE_KINDS: frozenset[str] = frozenset({"feed", "article"})
@@ -1426,23 +1435,50 @@ class FeedPoller:
                 results.append(result)
         return results
 
+    def sweep_phase2_once(
+        self,
+        conn: psycopg.Connection[Any],
+        sqs_client: SQSArticleFetchSendClient,
+        *,
+        article_fetch_queue_url: str,
+        now: datetime | None = None,
+        pending_stale_after: timedelta = DEFAULT_PHASE2_PENDING_STALE_AFTER,
+        enqueued_stale_after: timedelta = DEFAULT_PHASE2_ENQUEUED_STALE_AFTER,
+        batch_size: int = DEFAULT_PHASE2_SWEEP_BATCH_SIZE,
+    ) -> Phase2SweepReport:
+        """Run a single Phase 2 outbox sweeper pass (D5, D6)."""
+        _ensure_connection_idle(conn)
+        return sweep_phase2_outbox(
+            conn,
+            sqs_client,
+            article_fetch_queue_url,
+            now=now,
+            pending_stale_after=pending_stale_after,
+            enqueued_stale_after=enqueued_stale_after,
+            batch_size=batch_size,
+        )
+
     def run_forever(
         self,
         *,
         seed_config: SeedConfig | None = None,
         queue_url: str | None = None,
+        article_fetch_queue_url: str | None = None,
         bronze_bucket: str | None = None,
         quarantine_bucket: str | None = None,
         interval_seconds: int | None = None,
         health_check_interval: timedelta = DEFAULT_HEALTH_CHECK_INTERVAL,
+        phase2_sweep_interval: timedelta = DEFAULT_PHASE2_SWEEP_INTERVAL,
         once: bool = False,
         force: bool = False,
         check_health: bool = False,
+        sweep_phase2: bool = False,
         stop_event: threading.Event | None = None,
         s3_client: S3PutObjectClient | None = None,
         sqs_client: SQSSendMessageClient | None = None,
+        now_fn: Callable[[], datetime] | None = None,
     ) -> int:
-        """Run the adaptive polling loop and daily dead-feed health job."""
+        """Run the adaptive polling loop, daily dead-feed health job, and Phase 2 outbox sweeper."""
         cfg = self.settings
         sleep_seconds = (
             interval_seconds
@@ -1451,11 +1487,46 @@ class FeedPoller:
         )
         if sleep_seconds < 1:
             raise ValueError(f"interval_seconds must be >= 1, got {sleep_seconds!r}")
+        if phase2_sweep_interval < timedelta(0):
+            raise ValueError(f"phase2_sweep_interval must be >= 0, got {phase2_sweep_interval!r}")
 
         if check_health and not once:
             with psycopg.connect(cfg.database_url) as conn:
                 disabled = disable_dead_feeds(conn)
             logger.info("Feed health check complete: disabled %d feed(s).", len(disabled))
+            return 0
+
+        if sweep_phase2 and not once:
+            sweep_sqs: SQSArticleFetchSendClient = (
+                sqs_client if sqs_client is not None else create_sqs_client(cfg)
+            )
+            if article_fetch_queue_url is not None:
+                resolved_oneoff_fetch_url = article_fetch_queue_url
+            else:
+                get_url_fn = getattr(sweep_sqs, "get_queue_url", None)
+                if not callable(get_url_fn):
+                    raise ValueError(
+                        "article_fetch_queue_url is required when passing a custom sqs_client"
+                    )
+                resolved_oneoff_fetch_url = str(
+                    get_url_fn(QueueName=cfg.queue_article_fetch)["QueueUrl"]
+                )
+            pass_now = now_fn() if now_fn is not None else datetime.now(UTC)
+            with psycopg.connect(cfg.database_url) as conn:
+                report = self.sweep_phase2_once(
+                    conn,
+                    sweep_sqs,
+                    article_fetch_queue_url=resolved_oneoff_fetch_url,
+                    now=pass_now,
+                )
+            logger.info(
+                "Phase 2 outbox sweep complete: total_sent=%d pending=%d "
+                "stale_enqueued=%d recheck=%d",
+                report.total_sent,
+                report.enqueued_pending,
+                report.re_enqueued_stale,
+                report.enqueued_recheck,
+            )
             return 0
 
         resolved_seed_config = seed_config or load_seed_config(cfg.seeds_dir)
@@ -1465,6 +1536,15 @@ class FeedPoller:
             if queue_url is None:
                 raise ValueError("queue_url is required when passing a custom sqs_client")
             resolved_queue_url = queue_url
+            if article_fetch_queue_url is not None:
+                resolved_fetch_queue_url: str | None = article_fetch_queue_url
+            else:
+                get_url_fn = getattr(sqs_client, "get_queue_url", None)
+                resolved_fetch_queue_url = (
+                    str(get_url_fn(QueueName=cfg.queue_article_fetch)["QueueUrl"])
+                    if callable(get_url_fn)
+                    else None
+                )
         else:
             boto_sqs = create_sqs_client(cfg)
             resolved_sqs = boto_sqs
@@ -1472,6 +1552,11 @@ class FeedPoller:
                 queue_url
                 if queue_url is not None
                 else boto_sqs.get_queue_url(QueueName=cfg.queue_process)["QueueUrl"]
+            )
+            resolved_fetch_queue_url = (
+                article_fetch_queue_url
+                if article_fetch_queue_url is not None
+                else boto_sqs.get_queue_url(QueueName=cfg.queue_article_fetch)["QueueUrl"]
             )
         resolved_bronze = bronze_bucket if bronze_bucket is not None else cfg.bronze_bucket
         resolved_quarantine = (
@@ -1491,8 +1576,9 @@ class FeedPoller:
             signal.signal(signal.SIGINT, _handle_shutdown)
 
         last_health_check: datetime | None = None
+        last_phase2_sweep: datetime | None = None
         while not shutdown.is_set():
-            pass_now = datetime.now(UTC)
+            pass_now = now_fn() if now_fn is not None else datetime.now(UTC)
             with psycopg.connect(cfg.database_url) as conn:
                 results = self.poll_all_feeds(
                     conn,
@@ -1512,6 +1598,27 @@ class FeedPoller:
                 ):
                     disable_dead_feeds(conn, now=pass_now)
                     last_health_check = pass_now
+                if resolved_fetch_queue_url is not None and (
+                    sweep_phase2
+                    or last_phase2_sweep is None
+                    or (pass_now - last_phase2_sweep) >= phase2_sweep_interval
+                ):
+                    sweep_report = self.sweep_phase2_once(
+                        conn,
+                        resolved_sqs,
+                        article_fetch_queue_url=resolved_fetch_queue_url,
+                        now=pass_now,
+                    )
+                    last_phase2_sweep = pass_now
+                    if sweep_report.total_sent > 0:
+                        logger.info(
+                            "Phase 2 outbox sweep: total_sent=%d pending=%d "
+                            "stale_enqueued=%d recheck=%d",
+                            sweep_report.total_sent,
+                            sweep_report.enqueued_pending,
+                            sweep_report.re_enqueued_stale,
+                            sweep_report.enqueued_recheck,
+                        )
 
             for res in results:
                 if res.skipped_robots:
@@ -1575,6 +1682,9 @@ def run_feed_poller_loop(
     interval_seconds: int | None = None,
     force: bool = False,
     check_health: bool = False,
+    sweep_phase2: bool = False,
+    phase2_sweep_interval: timedelta = DEFAULT_PHASE2_SWEEP_INTERVAL,
+    article_fetch_queue_url: str | None = None,
     stop_event: threading.Event | None = None,
     http_client: httpx.Client | None = None,
     politeness_client: PolitenessClient | None = None,
@@ -1591,6 +1701,9 @@ def run_feed_poller_loop(
             interval_seconds=interval_seconds,
             force=force,
             check_health=check_health,
+            sweep_phase2=sweep_phase2,
+            phase2_sweep_interval=phase2_sweep_interval,
+            article_fetch_queue_url=article_fetch_queue_url,
             stop_event=stop_event,
         )
 
@@ -1622,12 +1735,18 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run the daily dead-feed health check (disable 7-day 4xx feeds) and exit.",
     )
+    parser.add_argument(
+        "--sweep-phase2",
+        action="store_true",
+        help="Run a single Phase 2 outbox sweep pass and exit.",
+    )
     args = parser.parse_args(argv)
     return run_feed_poller_loop(
         once=args.once,
         interval_seconds=args.interval,
         force=args.force,
         check_health=args.check_health,
+        sweep_phase2=args.sweep_phase2,
     )
 
 

@@ -184,11 +184,27 @@ class FakeRegistryConn:
                         else None
                     )
                 elif "SET version = %s, inflight_staging_key = %s" in q:
-                    new_version, staging_key, set_phase2, article_id = params
+                    (
+                        new_version,
+                        staging_key,
+                        source_id,
+                        raw_url,
+                        set_phase2,
+                        _set_phase2_ts,
+                        article_id,
+                    ) = params
                     art = conn.registry[article_id]
                     art["version"] = new_version
                     art["inflight_staging_key"] = staging_key
-                    if set_phase2:
+                    if source_id is not None:
+                        art["source_id"] = source_id
+                    if raw_url is not None:
+                        art["raw_url"] = raw_url
+                    if (
+                        set_phase2
+                        and art.get("superseded_by") is None
+                        and art.get("phase2_state") in (None, "none", "pending")
+                    ):
                         art["phase2_state"] = "pending"
                 elif "INSERT INTO ops.staged_log" in q:
                     staging_key, article_id, version, hour, path = params

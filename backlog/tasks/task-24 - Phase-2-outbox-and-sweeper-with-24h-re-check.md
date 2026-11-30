@@ -28,17 +28,17 @@ A crash between the Phase 1 staging PUT and the article-fetch enqueue must only 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A crash between Phase 1 staging and the enqueue is recovered by the sweeper (integration test)
-- [ ] #2 Rows pending over 5 minutes or enqueued over 2 hours are re-sent
-- [ ] #3 A duplicate fetch with an unchanged body `content_hash` creates no new version
-- [ ] #4 Each article gets exactly one re-check at +24h and none afterwards
-- [ ] #5 The sweeper runs inside the feed-poller service
+- [x] #1 A crash between Phase 1 staging and the enqueue is recovered by the sweeper (integration test)
+- [x] #2 Rows pending over 5 minutes or enqueued over 2 hours are re-sent
+- [x] #3 A duplicate fetch with an unchanged body `content_hash` creates no new version
+- [x] #4 Each article gets exactly one re-check at +24h and none afterwards
+- [x] #5 The sweeper runs inside the feed-poller service
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

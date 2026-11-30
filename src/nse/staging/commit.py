@@ -113,6 +113,8 @@ def allocate_staging_intent(
     path: IngestPath,
     staged_at: datetime,
     set_phase2_pending: bool = False,
+    source_id: str | None = None,
+    raw_url: str | None = None,
 ) -> StagingIntent:
     """Run Tx1: allocate the next version and commit an `intended` row in `ops.staged_log`.
 
@@ -160,13 +162,31 @@ def allocate_staging_intent(
             UPDATE ctl.article_registry
             SET version = %s,
                 inflight_staging_key = %s,
-                phase2_state = CASE WHEN %s THEN 'pending' ELSE phase2_state END,
+                source_id = COALESCE(%s, source_id),
+                raw_url = COALESCE(%s, raw_url),
+                phase2_state = CASE
+                    WHEN %s
+                     AND superseded_by IS NULL
+                     AND (phase2_state IS NULL OR phase2_state IN ('none', 'pending'))
+                    THEN 'pending'
+                    ELSE phase2_state
+                END,
+                phase2_updated_at = CASE
+                    WHEN %s
+                     AND superseded_by IS NULL
+                     AND (phase2_state IS NULL OR phase2_state IN ('none', 'pending'))
+                    THEN now()
+                    ELSE phase2_updated_at
+                END,
                 updated_at = now()
             WHERE article_id = %s;
             """,
             (
                 new_version,
                 staging_key,
+                source_id,
+                raw_url,
+                set_phase2_pending,
                 set_phase2_pending,
                 article_id,
             ),
@@ -372,6 +392,8 @@ def stage_snapshot(
     build_snapshot: Callable[[int], StagedSnapshot],
     set_phase2_pending: bool = False,
     feed_fingerprint: str | None = None,
+    source_id: str | None = None,
+    raw_url: str | None = None,
 ) -> StagedResult:
     """Execute the full staging commit point: Tx1 -> S3 PUT (no open tx) -> Tx2."""
     assert_no_open_transaction(conn)
@@ -382,6 +404,8 @@ def stage_snapshot(
         path=path,
         staged_at=staged_at,
         set_phase2_pending=set_phase2_pending,
+        source_id=source_id,
+        raw_url=raw_url,
     )
 
     assert_no_open_transaction(conn)
