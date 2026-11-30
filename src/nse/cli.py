@@ -15,6 +15,7 @@ from typing import Any
 import psycopg
 
 import nse
+from nse.admin.cli import main as admin_main
 from nse.config import get_settings
 from nse.db.migrate import main as migrate_main
 from nse.local_stack import main as local_stack_main
@@ -26,7 +27,6 @@ PLANNED_ROLES = (
     "article-fetcher",
     "lake-committer",
     "backfill",
-    "admin",
 )
 
 
@@ -100,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
             "feed-poller",
             "processor",
             "indexer",
+            "admin",
             *PLANNED_ROLES,
         ],
         help="Service role to run.",
@@ -124,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
         return processor_main(args.role_args)
     if args.role == "indexer":
         return indexer_main(args.role_args)
+    if args.role == "admin":
+        return admin_main(args.role_args)
 
     print(
         f"Service role {args.role!r} is registered in the unified image entrypoint "

@@ -25,6 +25,7 @@ dependencies = [
 
 [project.scripts]
 nse = "nse.cli:main"
+nse-admin = "nse.admin.cli:main"
 nse-migrate = "nse.db.migrate:main"
 
 [dependency-groups]
