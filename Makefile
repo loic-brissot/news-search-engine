@@ -1,8 +1,12 @@
-.PHONY: setup up down dev lint test test-contracts test-integration generate-schemas check
+.PHONY: setup export-model up down dev lint test test-contracts test-integration generate-schemas check
 
 setup:
 	uv sync --all-groups
 	uv run pre-commit install
+	$(MAKE) export-model
+
+export-model:
+	uv run python -m nse.embeddings.export
 
 up:
 	docker compose -f deploy/compose.local.yaml up -d --wait

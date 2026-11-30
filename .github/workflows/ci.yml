@@ -36,6 +36,13 @@ jobs:
           cache-dependency-glob: "uv.lock"
       - name: Install dependencies
         run: uv sync --frozen --all-groups
+      - name: Cache exported e5 ONNX model
+        uses: actions/cache@v4
+        with:
+          path: models/multilingual-e5-small
+          key: e5-int8-614241f622f53c4eeff9890bdc4f31cfecc418b3-v1
+      - name: Export int8 ONNX embedding model
+        run: make export-model
       - name: Run unit tests
         run: make test
 
@@ -64,6 +71,13 @@ jobs:
           cache-dependency-glob: "uv.lock"
       - name: Install dependencies
         run: uv sync --frozen --all-groups
+      - name: Cache exported e5 ONNX model
+        uses: actions/cache@v4
+        with:
+          path: models/multilingual-e5-small
+          key: e5-int8-614241f622f53c4eeff9890bdc4f31cfecc418b3-v1
+      - name: Export int8 ONNX embedding model
+        run: make export-model
       - name: Start local stack
         run: make up
       - name: Run integration tests

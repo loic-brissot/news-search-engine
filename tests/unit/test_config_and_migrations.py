@@ -18,6 +18,7 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
         "NSE_ICEBERG_SQL_URI",
         "NSE_ICEBERG_WAREHOUSE",
         "NSE_SEEDS_DIR",
+        "NSE_EMBEDDING_MODEL_DIR",
     ):
         monkeypatch.delenv(key, raising=False)
 
@@ -38,6 +39,7 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     assert settings.seeds_dir.is_dir()
     assert (settings.seeds_dir / "publishers.yaml").is_file()
     assert (settings.seeds_dir / "languages.yaml").is_file()
+    assert settings.embedding_model_dir.name == "multilingual-e5-small"
 
 
 def test_settings_port_overrides_and_aws_mode(

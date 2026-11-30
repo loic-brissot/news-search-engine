@@ -20,6 +20,17 @@ def _default_seeds_dir() -> Path:
     return Path("seeds")
 
 
+def _default_embedding_model_dir() -> Path:
+    """Locate the default local ONNX embedding model directory."""
+    repo_root = Path(__file__).resolve().parents[2]
+    if (repo_root / "pyproject.toml").is_file():
+        return repo_root / "models" / "multilingual-e5-small"
+    cwd_candidate = Path.cwd() / "models" / "multilingual-e5-small"
+    if cwd_candidate.is_dir():
+        return cwd_candidate
+    return Path("models") / "multilingual-e5-small"
+
+
 class Settings(BaseSettings):
     """Application settings with defaults matching the local development stack."""
 
@@ -63,6 +74,9 @@ class Settings(BaseSettings):
 
     # Seed configuration
     seeds_dir: Path = Field(default_factory=_default_seeds_dir)
+
+    # Local ONNX embedding model directory (D14)
+    embedding_model_dir: Path = Field(default_factory=_default_embedding_model_dir)
 
     # API server
     api_host: str = Field(default="0.0.0.0")

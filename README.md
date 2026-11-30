@@ -52,7 +52,7 @@ docs/       architecture (Tier 1, next steps, production), decision log, require
 infra/      Terraform (bootstrap, envs/dev, modules)
 deploy/     Docker Compose file and entrypoints
 seeds/      publisher, feed and article-host list
-src/nse/    contracts, urls, workers, backfill, lake, api, admin
+src/nse/    contracts, urls, embeddings, workers, backfill, lake, api, admin
 tests/      unit, contracts, integration, ranking, fixtures
 backlog/    Backlog.md tasks
 ```
