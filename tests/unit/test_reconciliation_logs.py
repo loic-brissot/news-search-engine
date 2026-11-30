@@ -85,6 +85,14 @@ class _FakeCursor:
             }
             self.rowcount = before - len(self._conn.lake_applied_log)
             return
+        if "DELETE FROM ops.tieout_results" in q:
+            cutoff = params[0]  # type: ignore[index]
+            before = len(self._conn.tieout_results)
+            self._conn.tieout_results = {
+                k: v for k, v in self._conn.tieout_results.items() if v["hour"] >= cutoff
+            }
+            self.rowcount = before - len(self._conn.tieout_results)
+            return
         if "INSERT INTO ops.emitted_log" in q:
             assert params is not None
             key, hour, emitted_at, emitter, path, src, art_id, raw_url, bronze_ptr = params
@@ -210,6 +218,7 @@ class _FakeConn:
         self.staged_log: dict[str, dict[str, Any]] = {}
         self.indexed_log: dict[str, dict[str, Any]] = {}
         self.lake_applied_log: dict[tuple[str, str], dict[str, Any]] = {}
+        self.tieout_results: dict[tuple[datetime, str], dict[str, Any]] = {}
 
     @contextmanager
     def transaction(self) -> Iterator[None]:

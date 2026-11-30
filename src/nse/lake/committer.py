@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from types import FrameType
@@ -46,6 +46,15 @@ from nse.reconciliation.logs import (
     backfill_lake_applied_from_watermarks,
     record_lake_applied_batch,
 )
+from nse.reconciliation.tieouts import (
+    REPORTING_LAG,
+    HourlyReconciliationReport,
+    TieOutResult,
+    evaluate_hourly_tieouts,
+    get_sqs_queue_depth,
+    replay_missing_t2_keys,
+    save_tieout_result,
+)
 from nse.staging.commit import assert_no_open_transaction
 from nse.staging.keys import (
     S3GetObjectClient,
@@ -69,6 +78,7 @@ COMMIT_TABLE_ORDER: Final[tuple[str, str, str]] = (
 )
 
 _SCAN_IN_CHUNK_SIZE: Final[int] = 500
+DEFAULT_RECONCILE_INTERVAL_SECONDS: Final[int] = 3600
 
 
 class S3StagingClient(S3GetObjectClient, S3HeadObjectClient, Protocol):
@@ -955,6 +965,97 @@ class LakeCommitter:
 
         return results
 
+    def run_reconciliation_once(
+        self,
+        conn: psycopg.Connection[Any],
+        *,
+        hour: datetime | None = None,
+        now: datetime | None = None,
+        sqs_client: Any | None = None,
+        index_live_queue_url: str | None = None,
+        index_backfill_queue_url: str | None = None,
+        dlq_depth_map: Mapping[str, int] | None = None,
+        index_queue_depth: int = 0,
+        lookback_hours: int = 24,
+    ) -> list[HourlyReconciliationReport]:
+        """Evaluate T1-T4 tie-outs and automatically replay missing T2 serving keys (§5.1)."""
+        if isinstance(lookback_hours, bool) or lookback_hours < 1:
+            raise ValueError(f"lookback_hours must be >= 1, got {lookback_hours!r}")
+
+        now_utc = (
+            coerce_utc_datetime(now, field_name="now") if now is not None else datetime.now(UTC)
+        )
+        current_hour = utc_hour_floor(now_utc)
+        assert_no_open_transaction(conn)
+
+        tables = self.ensure_tables()
+        articles_watermark = get_table_watermark(tables["articles"])
+
+        target_hours: list[datetime] = []
+        if hour is not None:
+            target_hours.append(utc_hour_floor(hour))
+        else:
+            reportable_end = current_hour - REPORTING_LAG
+            cursor_hour = current_hour - timedelta(hours=lookback_hours)
+            while cursor_hour <= reportable_end:
+                target_hours.append(cursor_hour)
+                cursor_hour += timedelta(hours=1)
+
+        reports: list[HourlyReconciliationReport] = []
+        for target_hour in target_hours:
+            results = evaluate_hourly_tieouts(
+                conn,
+                target_hour,
+                articles_watermark=articles_watermark,
+                now=now_utc,
+                dlq_depth_map=dlq_depth_map,
+                index_queue_depth=index_queue_depth,
+                persist=True,
+            )
+            t2 = results["T2"]
+            replayed = 0
+            if (
+                t2.divergent_count > 0
+                and sqs_client is not None
+                and index_live_queue_url is not None
+            ):
+                replayed = replay_missing_t2_keys(
+                    conn,
+                    sqs_client,
+                    staging_bucket=self.staging_bucket,
+                    index_live_queue_url=index_live_queue_url,
+                    index_backfill_queue_url=index_backfill_queue_url,
+                    hour=target_hour,
+                    now=now_utc,
+                )
+                if replayed > 0:
+                    updated_t2 = TieOutResult(
+                        hour=t2.hour,
+                        tieout=t2.tieout,
+                        evaluated_at=t2.evaluated_at,
+                        total_keys=t2.total_keys,
+                        terminal_count=t2.terminal_count,
+                        in_flight_count=t2.in_flight_count,
+                        divergent_count=t2.divergent_count,
+                        divergence_threshold=t2.divergence_threshold,
+                        recon_divergence=t2.recon_divergence,
+                        replayed_count=replayed,
+                        details=t2.details,
+                    )
+                    save_tieout_result(conn, updated_t2)
+                    results["T2"] = updated_t2
+
+            reports.append(
+                HourlyReconciliationReport(
+                    hour=target_hour,
+                    evaluated_at=now_utc,
+                    results=results,
+                    replayed_t2_keys=replayed,
+                )
+            )
+
+        return reports
+
 
 def _create_s3_client(settings: Settings) -> Any:
     """Create the configured S3 client lazily to avoid circular imports with `nse.local_stack`."""
@@ -963,18 +1064,62 @@ def _create_s3_client(settings: Settings) -> Any:
     return create_s3_client(settings)
 
 
+def _create_sqs_client(settings: Settings) -> Any:
+    """Create the configured SQS client lazily to avoid circular imports with `nse.local_stack`."""
+    from nse.local_stack import create_sqs_client
+
+    return create_sqs_client(settings)
+
+
+def _resolve_reconciliation_queues(
+    sqs_client: Any,
+    cfg: Settings,
+) -> tuple[str | None, str | None, int, dict[str, int]]:
+    """Resolve index queue URLs and approximate queue/DLQ depths for reconciliation."""
+    live_url: str | None = None
+    backfill_url: str | None = None
+    index_depth = 0
+    dlq_depths: dict[str, int] = {}
+
+    for attr_name, queue_name in (
+        ("live", cfg.queue_index_live),
+        ("backfill", cfg.queue_index_backfill),
+    ):
+        try:
+            url = str(sqs_client.get_queue_url(QueueName=queue_name)["QueueUrl"])
+            if attr_name == "live":
+                live_url = url
+            else:
+                backfill_url = url
+            index_depth += get_sqs_queue_depth(sqs_client, url)
+        except Exception:
+            logger.debug("Could not inspect queue %s during reconciliation", queue_name)
+
+    for queue_name in cfg.all_queues:
+        dlq_name = f"{queue_name}-dlq"
+        try:
+            dlq_url = str(sqs_client.get_queue_url(QueueName=dlq_name)["QueueUrl"])
+            dlq_depths[dlq_name] = get_sqs_queue_depth(sqs_client, dlq_url)
+        except Exception:
+            logger.debug("Could not inspect DLQ %s during reconciliation", dlq_name)
+
+    return live_url, backfill_url, index_depth, dlq_depths
+
+
 def run_lake_committer_loop(
     settings: Settings | None = None,
     *,
     once: bool = False,
+    reconcile: bool = False,
     sweep_interval_seconds: int | None = None,
     commit_interval_seconds: int | None = None,
+    reconcile_interval_seconds: int = DEFAULT_RECONCILE_INTERVAL_SECONDS,
     max_iterations: int | None = None,
     stop_event: threading.Event | None = None,
     monotonic: Callable[[], float] = time.monotonic,
     now_fn: Callable[[], datetime] | None = None,
 ) -> int:
-    """Run the lake-committer service hosting the 1-minute staging-intent sweeper (AC #8)."""
+    """Run the lake-committer service hosting the sweeper and hourly tie-outs (D6, §5.1)."""
     cfg = settings or get_settings()
     sweep_interval = (
         sweep_interval_seconds
@@ -990,6 +1135,10 @@ def run_lake_committer_loop(
         raise ValueError(f"sweep_interval_seconds must be >= 1, got {sweep_interval!r}")
     if commit_interval < 1:
         raise ValueError(f"commit_interval_seconds must be >= 1, got {commit_interval!r}")
+    if reconcile_interval_seconds < 1:
+        raise ValueError(
+            f"reconcile_interval_seconds must be >= 1, got {reconcile_interval_seconds!r}"
+        )
     if max_iterations is not None and max_iterations < 1:
         raise ValueError(f"max_iterations must be >= 1, got {max_iterations!r}")
 
@@ -1020,14 +1169,16 @@ def run_lake_committer_loop(
 
     next_sweep_at = monotonic()
     next_commit_at = next_sweep_at
+    next_reconcile_at = next_sweep_at if reconcile else next_sweep_at + reconcile_interval_seconds
     iterations = 0
 
     while not shutdown.is_set():
         now_mono = monotonic()
-        due_sweep = once or now_mono >= next_sweep_at
-        due_commit = once or now_mono >= next_commit_at
+        due_sweep = (once and not reconcile) or (not reconcile and now_mono >= next_sweep_at)
+        due_commit = (once and not reconcile) or (not reconcile and now_mono >= next_commit_at)
+        due_reconcile = reconcile or (not once and now_mono >= next_reconcile_at)
 
-        if due_sweep or due_commit:
+        if due_sweep or due_commit or due_reconcile:
             current_utc = now_fn() if now_fn is not None else None
             with psycopg.connect(cfg.database_url) as conn:
                 if due_sweep:
@@ -1072,11 +1223,38 @@ def run_lake_committer_loop(
                             )
                     next_commit_at = now_mono + commit_interval
 
+                if due_reconcile:
+                    sqs_client = _create_sqs_client(cfg)
+                    live_url, backfill_url, index_depth, dlq_depths = (
+                        _resolve_reconciliation_queues(sqs_client, cfg)
+                    )
+                    recon_reports = committer.run_reconciliation_once(
+                        conn,
+                        now=current_utc,
+                        sqs_client=sqs_client,
+                        index_live_queue_url=live_url,
+                        index_backfill_queue_url=backfill_url,
+                        dlq_depth_map=dlq_depths,
+                        index_queue_depth=index_depth,
+                    )
+                    for report in recon_reports:
+                        if report.has_divergence or report.replayed_t2_keys > 0:
+                            logger.info(
+                                "Reconciled hour=%s has_divergence=%s replayed_t2=%d",
+                                report.hour.isoformat(),
+                                report.has_divergence,
+                                report.replayed_t2_keys,
+                            )
+                    next_reconcile_at = now_mono + reconcile_interval_seconds
+
         iterations += 1
-        if once or (max_iterations is not None and iterations >= max_iterations):
+        if once or reconcile or (max_iterations is not None and iterations >= max_iterations):
             break
 
-        sleep_for = max(0.0, min(next_sweep_at, next_commit_at) - monotonic())
+        sleep_for = max(
+            0.0,
+            min(next_sweep_at, next_commit_at, next_reconcile_at) - monotonic(),
+        )
         if sleep_for > 0:
             shutdown.wait(timeout=sleep_for)
 
@@ -1088,14 +1266,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="nse lake-committer",
         description=(
-            "Commit closed staging hours to silver Iceberg tables and run the "
-            "staging-intent sweeper."
+            "Commit closed staging hours to silver Iceberg tables, run the "
+            "staging-intent sweeper, and evaluate hourly tie-outs."
         ),
     )
     parser.add_argument(
         "--once",
         action="store_true",
         help="Run one staging-intent sweep and commit all pending closed hours, then exit.",
+    )
+    parser.add_argument(
+        "--reconcile",
+        action="store_true",
+        help="Run one hourly tie-out evaluation (T1-T4) and T2 replay pass, then exit.",
     )
     parser.add_argument(
         "--sweep-interval",
@@ -1118,6 +1301,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     return run_lake_committer_loop(
         once=args.once,
+        reconcile=args.reconcile,
         sweep_interval_seconds=args.sweep_interval,
         commit_interval_seconds=args.commit_interval,
     )
@@ -1125,6 +1309,7 @@ def main(argv: list[str] | None = None) -> int:
 
 __all__ = [
     "COMMIT_TABLE_ORDER",
+    "DEFAULT_RECONCILE_INTERVAL_SECONDS",
     "HourCommitResult",
     "LakeCommitter",
     "LakeGapError",

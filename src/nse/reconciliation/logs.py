@@ -47,7 +47,7 @@ class LakeAppliedRow:
 
 @dataclass(frozen=True, slots=True)
 class ReconciliationPurgeReport:
-    """Counts of expired rows deleted across all 5 `ops` reconciliation logs."""
+    """Counts of expired rows deleted across all `ops` reconciliation logs."""
 
     cutoff: datetime
     emitted_deleted: int = 0
@@ -55,6 +55,7 @@ class ReconciliationPurgeReport:
     staged_deleted: int = 0
     indexed_deleted: int = 0
     lake_applied_deleted: int = 0
+    tieout_results_deleted: int = 0
 
     @property
     def total_deleted(self) -> int:
@@ -64,6 +65,7 @@ class ReconciliationPurgeReport:
             + self.staged_deleted
             + self.indexed_deleted
             + self.lake_applied_deleted
+            + self.tieout_results_deleted
         )
 
 
@@ -430,6 +432,9 @@ def purge_expired_reconciliation_logs(
         cur.execute("DELETE FROM ops.lake_applied_log WHERE applied_at < %s;", (cutoff,))
         lake_applied_deleted = cur.rowcount
 
+        cur.execute("DELETE FROM ops.tieout_results WHERE hour < %s;", (cutoff,))
+        tieout_results_deleted = cur.rowcount
+
     return ReconciliationPurgeReport(
         cutoff=cutoff,
         emitted_deleted=emitted_deleted,
@@ -437,4 +442,5 @@ def purge_expired_reconciliation_logs(
         staged_deleted=staged_deleted,
         indexed_deleted=indexed_deleted,
         lake_applied_deleted=lake_applied_deleted,
+        tieout_results_deleted=tieout_results_deleted,
     )

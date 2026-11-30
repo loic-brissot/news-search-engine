@@ -26,17 +26,17 @@ Tie-outs (section 5.1): T1 intake, T2 serving, T3 lake, T4 Phase 2. Each key is 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every key of an hour is classified terminal, in-flight or divergent following the section 5.1 tables, and in-flight keys never count as divergent
-- [ ] #2 Only keys older than 6h can be divergent, and `recon_divergence` is set when divergent keys exceed max(5, 0.5 % of the hour keys)
-- [ ] #3 Integration test: an indexer that drops one snapshot makes T2 diverge, and the automatic replay closes the gap
-- [ ] #4 Results for the last 24 hours, with in-flight counts, are stored for `/v1/stats`
-- [ ] #5 The T1 remediation (inspect DLQ and quarantine, replay from the bronze feed snapshot) is documented in `docs/runbooks/`
+- [x] #1 Every key of an hour is classified terminal, in-flight or divergent following the section 5.1 tables, and in-flight keys never count as divergent
+- [x] #2 Only keys older than 6h can be divergent, and `recon_divergence` is set when divergent keys exceed max(5, 0.5 % of the hour keys)
+- [x] #3 Integration test: an indexer that drops one snapshot makes T2 diverge, and the automatic replay closes the gap
+- [x] #4 Results for the last 24 hours, with in-flight counts, are stored for `/v1/stats`
+- [x] #5 The T1 remediation (inspect DLQ and quarantine, replay from the bronze feed snapshot) is documented in `docs/runbooks/`
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->
