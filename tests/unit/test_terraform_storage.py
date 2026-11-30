@@ -47,8 +47,8 @@ def test_storage_tf_defines_all_buckets_security_and_notifications() -> None:
     assert "aws:SecureTransport" in storage_tf
     assert "retention_days = 30" in storage_tf
     assert "retention_days = var.staging_retention_days" in storage_tf
-    assert 'filter_prefix = "staging/v1/path=live/"' in storage_tf
-    assert 'filter_prefix = "staging/v1/path=backfill/"' in storage_tf
+    assert 'filter_prefix = "staging/v1/path%3Dlive/"' in storage_tf
+    assert 'filter_prefix = "staging/v1/path%3Dbackfill/"' in storage_tf
     assert 'events        = ["s3:ObjectCreated:*"]' in storage_tf
 
 

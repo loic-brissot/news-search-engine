@@ -57,6 +57,9 @@ def test_compute_tf_enforces_imds_ebs_and_no_ssh() -> None:
 
 def test_iam_tf_scopes_instance_role_to_project_resources() -> None:
     iam_tf = (INFRA_DEV_DIR / "iam.tf").read_text(encoding="utf-8")
+    assert 'path                 = "/apps/news-search-engine/"' in iam_tf
+    assert 'path = "/apps/news-search-engine/"' in iam_tf
+    assert "NewsSearchEngineBoundary" in iam_tf
     assert 'identifiers = ["ec2.amazonaws.com"]' in iam_tf
     assert "AmazonSSMManagedInstanceCore" in iam_tf
     assert "aws_s3_bucket.this" in iam_tf

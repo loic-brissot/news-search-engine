@@ -159,14 +159,14 @@ resource "aws_s3_bucket_notification" "staging" {
     id            = "staging-live-to-index-live"
     queue_arn     = aws_sqs_queue.main["index_live"].arn
     events        = ["s3:ObjectCreated:*"]
-    filter_prefix = "staging/v1/path=live/"
+    filter_prefix = "staging/v1/path%3Dlive/"
   }
 
   queue {
     id            = "staging-backfill-to-index-backfill"
     queue_arn     = aws_sqs_queue.main["index_backfill"].arn
     events        = ["s3:ObjectCreated:*"]
-    filter_prefix = "staging/v1/path=backfill/"
+    filter_prefix = "staging/v1/path%3Dbackfill/"
   }
 
   depends_on = [aws_sqs_queue_policy.staging_s3_events]

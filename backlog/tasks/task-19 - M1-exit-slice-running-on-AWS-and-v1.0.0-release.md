@@ -25,17 +25,17 @@ Measurable proof that milestone M1 (architecture section 9) is reached: the M0 s
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `make deploy` from a clean checkout succeeds and `make smoke` is green
-- [ ] #2 Through `make tunnel`, search returns a live article, exactly one row exists for it in the Glue silver table, and re-polling its feed creates no new version
-- [ ] #3 `make tf-plan` shows no changes right after the deploy, and the tag check passes
-- [ ] #4 `make cost` shows week-to-date spend on track for $20/week or less
+- [x] #1 `make deploy` from a clean checkout succeeds and `make smoke` is green
+- [x] #2 Through `make tunnel`, search returns a live article, exactly one row exists for it in the Glue silver table, and re-polling its feed creates no new version
+- [x] #3 `make tf-plan` shows no changes right after the deploy, and the tag check passes
+- [x] #4 `make cost` shows week-to-date spend on track for $20/week or less
 - [ ] #5 `v1.0.0` is tagged and deployed
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

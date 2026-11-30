@@ -645,3 +645,32 @@ def test_ui_credentials_and_admin_remote_helpers() -> None:
         "exec -T api nse-admin apikey create --owner 'agent demo'"
     )
     assert admin_remote_mod.run_admin_remote([]) == 2
+
+
+def test_smoke_probe_waits_for_compose_health_after_healthz() -> None:
+    probe_src = smoke_mod._build_remote_probe_python()
+    assert probe_src.index("http://127.0.0.1:8000/healthz") < probe_src.index('"ps", "--format"')
+    assert 'get("api", {}).get("Health", "").lower() == "healthy"' in probe_src
+
+
+def test_cli_configures_logging_when_unconfigured(monkeypatch: pytest.MonkeyPatch) -> None:
+    import logging
+
+    import nse.cli as root_cli
+
+    root_logger = logging.getLogger()
+    original_handlers = list(root_logger.handlers)
+    original_level = root_logger.level
+    try:
+        for h in list(root_logger.handlers):
+            root_logger.removeHandler(h)
+        monkeypatch.setattr(root_cli, "migrate_main", lambda _args: 0)
+        assert root_cli.main(["migrate"]) == 0
+        assert len(root_logger.handlers) >= 1
+        assert root_logger.level <= logging.INFO
+    finally:
+        for h in list(root_logger.handlers):
+            root_logger.removeHandler(h)
+        for h in original_handlers:
+            root_logger.addHandler(h)
+        root_logger.setLevel(original_level)

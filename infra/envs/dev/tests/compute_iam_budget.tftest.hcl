@@ -86,6 +86,21 @@ run "compute_imds_ebs_and_instance_baseline" {
     condition     = aws_instance.node.root_block_device[0].encrypted == true
     error_message = "Root EBS volume must be encrypted."
   }
+
+  assert {
+    condition     = aws_iam_role.node.path == "/apps/news-search-engine/"
+    error_message = "IAM node role must use /apps/news-search-engine/ path."
+  }
+
+  assert {
+    condition     = aws_iam_role.node.permissions_boundary == "arn:aws:iam::123456789012:policy/NewsSearchEngineBoundary"
+    error_message = "IAM node role must attach NewsSearchEngineBoundary."
+  }
+
+  assert {
+    condition     = aws_iam_instance_profile.node.path == "/apps/news-search-engine/"
+    error_message = "IAM instance profile must use /apps/news-search-engine/ path."
+  }
 }
 
 run "secrets_ecr_alerting_and_budget" {

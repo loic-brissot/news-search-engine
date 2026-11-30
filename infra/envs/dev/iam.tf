@@ -12,8 +12,10 @@ data "aws_iam_policy_document" "ec2_assume_role" {
 }
 
 resource "aws_iam_role" "node" {
-  name               = "nse-node-role"
-  assume_role_policy = data.aws_iam_policy_document.ec2_assume_role.json
+  name                 = "nse-node-role"
+  path                 = "/apps/news-search-engine/"
+  assume_role_policy   = data.aws_iam_policy_document.ec2_assume_role.json
+  permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/NewsSearchEngineBoundary"
 
   tags = {
     Name = "nse-node-role"
@@ -22,6 +24,7 @@ resource "aws_iam_role" "node" {
 
 resource "aws_iam_instance_profile" "node" {
   name = "nse-node-profile"
+  path = "/apps/news-search-engine/"
   role = aws_iam_role.node.name
 
   tags = {

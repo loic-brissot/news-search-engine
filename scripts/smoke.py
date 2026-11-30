@@ -236,9 +236,6 @@ def run_cmd(args):
 
 compose_base = ["docker", "compose", "-f", "/opt/nse/compose.yaml", "--env-file", "/opt/nse/.env"]
 
-ps_proc = run_cmd([*compose_base, "ps", "--format", "json"])
-compose_raw = ps_proc.stdout if ps_proc.returncode == 0 else ""
-
 healthz_status = 0
 healthz_payload = None
 healthz_error = None
@@ -257,6 +254,29 @@ for attempt in range(10):
         healthz_error = str(exc)
     if attempt < 9:
         time.sleep(3)
+
+def _parse_ps(raw):
+    text = raw.strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        return json.loads(text)
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+ps_proc = run_cmd([*compose_base, "ps", "--format", "json"])
+compose_raw = ps_proc.stdout if ps_proc.returncode == 0 else ""
+for attempt in range(18):
+    rows = _parse_ps(compose_raw)
+    by_svc = {str(r.get("Service") or "").strip(): r for r in rows}
+    if (
+        by_svc.get("postgres", {}).get("Health", "").lower() == "healthy"
+        and by_svc.get("api", {}).get("Health", "").lower() == "healthy"
+    ):
+        break
+    if attempt < 17:
+        time.sleep(2)
+        ps_proc = run_cmd([*compose_base, "ps", "--format", "json"])
+        compose_raw = ps_proc.stdout if ps_proc.returncode == 0 else ""
 
 key_path = "/opt/nse/.smoke_api_key"
 api_key = ""

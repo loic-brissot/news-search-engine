@@ -8,6 +8,14 @@ as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning--releases).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-30
+
+### Added
+- Terraform remote state bootstrap (`nse-tfstate-*`), `aws_profile` / MFA verification (`scripts/check_aws_auth.sh`), infrastructure linting (`terraform fmt`, `validate`, `tflint`, `trivy`), and tag enforcement (`scripts/check_tags.py`) (#18)
+- Terraform S3 buckets (`bronze`, `staging`, `quarantine`, `lake`) with Block Public Access, SSE-S3, lifecycle rules, S3-to-SQS staging notifications (`nse-index-live`, `nse-index-backfill`), SQS queues with DLQs, and AWS Glue `silver` database (#19)
+- Terraform VPC/egress-only security group, encrypted EC2 `t4g.medium` runtime node (`eu-west-1`) with SSM Session Manager access, scoped IAM instance role, ECR repository, SSM secrets, CloudWatch log groups/alarms, and $20/week AWS Budget (#20)
+- Production Docker Compose runtime (`deploy/compose.yaml`) and AWS operator CLI tooling (`make deploy`, `make tunnel`, `make smoke`, `make cost`, `make logs`, `make admin`, `make ui-credentials`, `make destroy`) with deployment runbooks (#21)
+
 ## [0.0.0] - 2026-11-29
 
 ### Added
@@ -26,5 +34,6 @@ as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning--releases).
 - Hourly PyIceberg lake committer with per-table `nse.staging_watermark` snapshots, `lake_gap` guard, and embedded staging-intent sweeper (#13)
 - Full M0 local Compose stack (`make dev`), end-to-end vertical-slice integration test, and `v0.0.0` release (#14)
 
-[Unreleased]: https://github.com/loic-brissot/news-search-engine/compare/v0.0.0...HEAD
+[Unreleased]: https://github.com/loic-brissot/news-search-engine/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v0.0.0...v1.0.0
 [0.0.0]: https://github.com/loic-brissot/news-search-engine/releases/tag/v0.0.0

@@ -339,8 +339,8 @@ def test_m0_vertical_slice_end_to_end(
 
         health_resp = client.get("/healthz")
         assert health_resp.status_code == 200
-        assert health_resp.json() == {"status": "ok", "version": "0.0.0"}
-        assert health_resp.json()["version"] == nse.__version__
+        assert nse.__version__
+        assert health_resp.json() == {"status": "ok", "version": nse.__version__}
 
         unauth_resp = client.get("/v1/search", params={"q": "offshore wind grid"})
         assert unauth_resp.status_code == 401

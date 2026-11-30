@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 
 from nse.admin.cli import main as admin_main
@@ -47,6 +48,13 @@ def main(argv: list[str] | None = None) -> int:
         help="Additional arguments forwarded to the role.",
     )
     args = parser.parse_args(argv)
+
+    if not logging.getLogger().handlers:
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+            stream=sys.stderr,
+        )
 
     if args.role == "migrate":
         return migrate_main(args.role_args)
