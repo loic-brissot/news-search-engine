@@ -27,6 +27,7 @@ dependencies = [
     "tokenizers>=0.21.0",
     "trafilatura>=2.4.0",
     "uvicorn>=0.34.0",
+    "warcio>=1.8.2",
 ]
 
 [project.scripts]
@@ -86,7 +87,7 @@ module = ["nse.contracts", "nse.contracts.*"]
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["pyarrow", "pyarrow.*", "onnxruntime", "onnxruntime.*", "feedparser", "lxml", "lxml.*", "fasttext"]
+module = ["pyarrow", "pyarrow.*", "onnxruntime", "onnxruntime.*", "feedparser", "lxml", "lxml.*", "fasttext", "warcio.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

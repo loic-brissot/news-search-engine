@@ -1,6 +1,7 @@
-.PHONY: setup export-model download-lid-model up down dev lint test test-contracts test-integration generate-schemas check tf-bootstrap tf-plan deploy tunnel smoke logs cost ui-credentials admin destroy
+.PHONY: setup export-model download-lid-model up down dev lint test test-contracts test-integration generate-schemas check tf-bootstrap tf-plan deploy tunnel smoke logs cost ui-credentials admin backfill destroy
 
 AWS_PROFILE_NAME := news-search-engine-mfa
+DAYS ?= 2
 
 setup:
 	uv sync --all-groups
@@ -94,6 +95,11 @@ admin: export AWS_PROFILE := $(AWS_PROFILE_NAME)
 admin:
 	bash scripts/check_aws_auth.sh
 	uv run python scripts/admin_remote.py -- $(ARGS)
+
+backfill: export AWS_PROFILE := $(AWS_PROFILE_NAME)
+backfill:
+	bash scripts/check_aws_auth.sh
+	uv run python scripts/backfill_remote.py --days $(DAYS)
 
 destroy: export AWS_PROFILE := $(AWS_PROFILE_NAME)
 destroy:

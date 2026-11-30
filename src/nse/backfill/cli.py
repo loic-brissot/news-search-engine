@@ -1,4 +1,4 @@
-"""CLI entrypoint for `nse backfill` (D3, TASK-40)."""
+"""CLI entrypoint for `nse backfill` (D3, TASK-40, TASK-41)."""
 
 from __future__ import annotations
 
@@ -10,8 +10,11 @@ from collections.abc import Callable
 import httpx
 import psycopg
 
+from nse.backfill.ledger import DEFAULT_BACKFILL_LEASE_SECONDS
 from nse.backfill.prepare import prepare_backfill
+from nse.backfill.runner import run_backfill
 from nse.config import get_settings
+from nse.local_stack import create_s3_client
 
 
 def _resolve_database_url(database_url: str | None) -> str:
@@ -48,6 +51,40 @@ def _handle_prepare(args: argparse.Namespace) -> int:
             f"hosts_tdm_reserved={result.hosts_tdm_reserved}"
         )
     return 0
+
+
+def _handle_run(args: argparse.Namespace) -> int:
+    if args.max_warcs is not None and args.max_warcs < 1:
+        raise ValueError(f"--max-warcs must be >= 1, got {args.max_warcs!r}")
+    if args.lease_seconds < 1:
+        raise ValueError(f"--lease-seconds must be >= 1, got {args.lease_seconds!r}")
+
+    settings = get_settings()
+    database_url = _resolve_database_url(getattr(args, "database_url", None))
+    s3_client = create_s3_client(settings)
+    with psycopg.connect(database_url) as conn:
+        result = run_backfill(
+            conn,
+            s3_client,
+            settings=settings,
+            max_warcs=args.max_warcs,
+            lease_seconds=args.lease_seconds,
+        )
+
+    if args.as_json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        print(
+            f"Backfill run: warcs_processed={result.warcs_processed} "
+            f"warcs_succeeded={result.warcs_succeeded} "
+            f"warcs_failed={result.warcs_failed} "
+            f"records_read={result.records_read} "
+            f"records_matched={result.records_matched} "
+            f"records_staged={result.records_staged} "
+            f"records_filtered={result.records_filtered} "
+            f"records_invalid={result.records_invalid}"
+        )
+    return 1 if result.warcs_failed > 0 and result.warcs_succeeded == 0 else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -88,6 +125,34 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit machine-readable JSON output.",
     )
     prepare_parser.set_defaults(handler=_handle_prepare)
+
+    run_parser = subparsers.add_parser(
+        "run",
+        parents=[db_parent],
+        help="Stream pending/expired WARCs from ctl.backfill_ledger and stage snapshots.",
+    )
+    run_parser.add_argument(
+        "--max-warcs",
+        type=int,
+        default=None,
+        help="Optional cap on the number of WARC files to process in this run.",
+    )
+    run_parser.add_argument(
+        "--lease-seconds",
+        type=int,
+        default=DEFAULT_BACKFILL_LEASE_SECONDS,
+        help=(
+            "Lease duration in seconds when claiming a WARC from ctl.backfill_ledger "
+            f"(default: {DEFAULT_BACKFILL_LEASE_SECONDS})."
+        ),
+    )
+    run_parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="Emit machine-readable JSON output.",
+    )
+    run_parser.set_defaults(handler=_handle_run)
 
     return parser
 

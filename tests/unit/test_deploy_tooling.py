@@ -44,6 +44,7 @@ tf_destroy_mod = _load_script("tf_destroy")
 tunnel_mod = _load_script("tunnel")
 ui_creds_mod = _load_script("ui_credentials")
 admin_remote_mod = _load_script("admin_remote")
+backfill_remote_mod = _load_script("backfill_remote")
 
 
 def _parse_mem_mib(raw: str) -> int:
@@ -76,13 +77,14 @@ def test_compose_yaml_structure_limits_logging_and_aws_env() -> None:
         "indexer",
         "lake-committer",
         "api",
+        "backfill",
     }
     assert set(services.keys()) == expected
 
     daemon_mem_mib = 0
     for svc_name, svc in services.items():
         # Restart policy
-        if svc_name == "migrate":
+        if svc_name in ("migrate", "backfill"):
             assert svc["restart"] == "no"
         else:
             assert svc["restart"] == "unless-stopped"
@@ -92,7 +94,7 @@ def test_compose_yaml_structure_limits_logging_and_aws_env() -> None:
         assert float(limits["cpus"]) > 0
         mem_mib = _parse_mem_mib(str(limits["memory"]))
         assert mem_mib > 0
-        if svc_name != "migrate":
+        if svc_name not in ("migrate", "backfill"):
             daemon_mem_mib += mem_mib
 
         # CloudWatch awslogs driver
@@ -718,6 +720,19 @@ def test_ui_credentials_and_admin_remote_helpers() -> None:
         "exec -T api nse-admin apikey create --owner 'agent demo'"
     )
     assert admin_remote_mod.run_admin_remote([]) == 2
+
+    # Backfill remote command runs prepare then run in one-off 1-vCPU container
+    backfill_cmd = backfill_remote_mod.build_backfill_command(2)
+    assert "run --rm backfill backfill prepare --days 2" in backfill_cmd
+    assert "run --rm backfill backfill run" in backfill_cmd
+    assert backfill_cmd.index("backfill prepare --days 2") < backfill_cmd.index("backfill run")
+    assert backfill_remote_mod.run_backfill_remote(0) == 2
+
+    # Verify deploy/compose.yaml backfill service is capped at 1.0 vCPU with backfill profile
+    compose_data = yaml.safe_load(COMPOSE_PATH.read_text(encoding="utf-8"))
+    backfill_svc = compose_data["services"]["backfill"]
+    assert backfill_svc["profiles"] == ["backfill"]
+    assert float(backfill_svc["deploy"]["resources"]["limits"]["cpus"]) == 1.0
 
 
 def test_smoke_probe_waits_for_compose_health_after_healthz() -> None:

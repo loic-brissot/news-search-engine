@@ -229,3 +229,25 @@ services:
         awslogs-region: eu-west-1
         awslogs-group: /nse/api
         awslogs-stream: api
+
+  backfill:
+    image: "${NSE_IMAGE:?NSE_IMAGE is required}"
+    profiles: ["backfill"]
+    command: ["backfill", "run"]
+    restart: "no"
+    environment:
+      <<: *nse-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: eu-west-1
+        awslogs-group: /nse/backfill
+        awslogs-stream: backfill
