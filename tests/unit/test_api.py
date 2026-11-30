@@ -280,6 +280,7 @@ def test_hybrid_search_sql_pushes_lang_filter_and_is_config_driven() -> None:
                     "bbc-news",
                     "en",
                     t_old,
+                    None,
                 ),
                 (
                     "art-b",
@@ -291,6 +292,7 @@ def test_hybrid_search_sql_pushes_lang_filter_and_is_config_driven() -> None:
                     "bbc-news",
                     "en",
                     t_new,
+                    None,
                 ),
             ],
         ]
@@ -567,3 +569,113 @@ def test_root_cli_wires_api_role_to_fastapi_server(monkeypatch: pytest.MonkeyPat
     assert root_cli.main(["api", "--port", "9001"]) == 0
     assert captured == [["--port", "9001"]]
     assert callable(create_api_key)
+
+
+def test_hybrid_search_collapses_duplicate_groups_and_populates_duplicates() -> None:
+    """D13 / D16 / TASK-42: one result per group, others in duplicates[] before limit."""
+    t_old = datetime(2026, 11, 30, 8, 0, 0, tzinfo=UTC)
+    t_mid = datetime(2026, 11, 30, 9, 0, 0, tzinfo=UTC)
+    t_new = datetime(2026, 11, 30, 10, 0, 0, tzinfo=UTC)
+
+    seeds = load_seed_config()
+    # Lexical: art-a (group-1), art-b (group-1), art-c (group-2)
+    # Dense:   art-a (group-1), art-b (group-1), art-c (group-2)
+    # limit=2 -> must collapse art-a & art-b into 1 result and still return art-c!
+    conn = _FakeConnection(
+        fetchall_results=[
+            [("art-a",), ("art-b",), ("art-c",)],
+            [("art-a",), ("art-b",), ("art-c",)],
+            [
+                (
+                    "art-a",
+                    "https://www.bbc.co.uk/a",
+                    None,
+                    "Wire story A",
+                    "Summary A",
+                    "rss",
+                    "bbc-news",
+                    "en",
+                    t_new,
+                    "hash-group-1",
+                ),
+                (
+                    "art-b",
+                    "https://www.theguardian.com/b",
+                    "https://www.theguardian.com/b-canonical",
+                    "Wire story B",
+                    "Summary B",
+                    "rss",
+                    "the-guardian",
+                    "en",
+                    t_mid,
+                    "hash-group-1",
+                ),
+                (
+                    "art-c",
+                    "https://www.lemonde.fr/c",
+                    None,
+                    "Independent story C",
+                    None,
+                    "none",
+                    "le-monde",
+                    "fr",
+                    t_old,
+                    None,
+                ),
+            ],
+            [
+                (
+                    "art-a",
+                    "https://www.bbc.co.uk/a",
+                    None,
+                    "Wire story A",
+                    "bbc-news",
+                    "en",
+                    t_new,
+                    "hash-group-1",
+                ),
+                (
+                    "art-b",
+                    "https://www.theguardian.com/b",
+                    "https://www.theguardian.com/b-canonical",
+                    "Wire story B",
+                    "the-guardian",
+                    "en",
+                    t_mid,
+                    "hash-group-1",
+                ),
+                # Include a 3rd group member that was outside the top-K candidates.
+                (
+                    "art-d",
+                    "https://www.reuters.com/d",
+                    None,
+                    "Wire story D",
+                    "reuters",
+                    "en",
+                    t_old,
+                    "hash-group-1",
+                ),
+            ],
+        ]
+    )
+
+    resp = hybrid_search(
+        conn,  # type: ignore[arg-type]
+        query="wire story",
+        embedder=_StubEmbedder(),
+        seed_config=seeds,
+        limit=2,
+    )
+
+    assert [r.id for r in resp.results] == ["art-a", "art-c"]
+    assert [d.id for d in resp.results[0].duplicates] == ["art-b", "art-d"]
+    assert resp.results[0].duplicates[0].url == "https://www.theguardian.com/b-canonical"
+    assert resp.results[0].duplicates[0].source == "the-guardian"
+    assert resp.results[0].duplicates[1].source == "reuters"
+    assert resp.results[1].duplicates == []
+
+    # Verify duplicates query uses duplicate_group_id = ANY(%s) and never touches body_text
+    dup_sql, dup_params = conn.cursor_obj.executed[3]
+    assert "duplicate_group_id = ANY" in dup_sql
+    assert dup_params == (["hash-group-1"],)
+    assert "body" not in dup_sql.lower()

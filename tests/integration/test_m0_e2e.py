@@ -372,6 +372,7 @@ def test_m0_vertical_slice_end_to_end(
             "source",
             "lang",
             "published_at",
+            "duplicates",
             "score",
         }
         assert "body" not in top

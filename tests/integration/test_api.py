@@ -52,6 +52,7 @@ def _index_article(
     published_at: datetime,
     canonical_url: str | None = None,
     body_text: str | None = None,
+    content_hash: str | None = None,
     embedding_override: list[float] | None = None,
 ) -> str:
     identity = resolve_or_create_article_identity(
@@ -100,6 +101,7 @@ def _index_article(
             first_seen_at=published_at,
             staged_at=published_at,
             content_quality=3 if body_text else (2 if summary else 1),
+            content_hash=content_hash,
             body_text=body_text,
             bronze_pointer=(
                 "s3://nse-bronze/bronze/v1/kind=feed/host=www.example.com/dt=2026-11-29/1.gz"
@@ -274,6 +276,7 @@ def test_hybrid_search_fields_truncation_cross_lingual_and_lang_filter(
         "source",
         "lang",
         "published_at",
+        "duplicates",
         "score",
     }
     for item in results:
@@ -522,3 +525,138 @@ def test_raw_query_is_never_logged_or_stored_in_any_postgres_table(
                 assert sentinel not in str(row_text), (
                     f"Raw query sentinel leaked into {schema_name}.{table_name}!"
                 )
+
+
+def test_search_collapses_exact_duplicates_into_duplicates_array(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    local_settings: Settings,
+    seed_config: SeedConfig,
+    e5_embedder: E5Embedder,
+) -> None:
+    """D13 / D16 / TASK-42 AC #4: one result per group with others in duplicates[]."""
+    from nse.contracts import StagedArticleDelete
+
+    settings = local_settings
+
+    t0 = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+    indexer = ArticleIndexer(seed_config=seed_config, staging_bucket=settings.staging_bucket)
+    shared_hash = "sha256-reuters-wire-42"
+    wire_body = (
+        "European central bank governors met in Frankfurt to review inflation forecasts "
+        "and liquidity measures across eurozone banking institutions. " * 6
+    )
+
+    wire_bbc_id = _index_article(
+        pg_conn,
+        s3_client,
+        indexer=indexer,
+        embedder=e5_embedder,
+        staging_bucket=settings.staging_bucket,
+        raw_url="https://www.bbc.co.uk/news/ecb-frankfurt-wire",
+        source_id="bbc-news",
+        lang="en",
+        title="ECB governors review eurozone inflation",
+        summary="Central bank officials meet in Frankfurt.",
+        published_at=t0 + timedelta(minutes=10),
+        body_text=wire_body,
+        content_hash=shared_hash,
+    )
+    wire_guardian_id = _index_article(
+        pg_conn,
+        s3_client,
+        indexer=indexer,
+        embedder=e5_embedder,
+        staging_bucket=settings.staging_bucket,
+        raw_url="https://www.theguardian.com/business/ecb-frankfurt-wire",
+        source_id="the-guardian",
+        lang="en",
+        title="ECB governors review eurozone inflation",
+        summary="Central bank officials meet in Frankfurt.",
+        published_at=t0,
+        body_text=wire_body,
+        content_hash=shared_hash,
+    )
+    distinct_id = _index_article(
+        pg_conn,
+        s3_client,
+        indexer=indexer,
+        embedder=e5_embedder,
+        staging_bucket=settings.staging_bucket,
+        raw_url="https://www.ft.com/content/ecb-rates-analysis",
+        source_id="reuters",
+        lang="en",
+        title="Eurozone interest rate outlook after Frankfurt summit",
+        summary="Analysts weigh rate path following ECB meeting.",
+        published_at=t0 - timedelta(minutes=10),
+        body_text="Independent analysis of eurozone monetary policy and bond yields. " * 6,
+        content_hash="sha256-distinct-42",
+    )
+
+    api_key = create_api_key(pg_conn, owner="dup-test").raw_key
+    app = create_app(settings, seed_config=seed_config, embedder=e5_embedder)
+    headers = {"Authorization": f"Bearer {api_key}"}
+
+    with TestClient(app) as client:
+        resp = client.get(
+            "/v1/search",
+            params={"q": "ECB Frankfurt eurozone inflation", "limit": 10},
+            headers=headers,
+        )
+        assert resp.status_code == 200
+        results = resp.json()["results"]
+        assert len(results) == 2
+
+        returned_ids = {item["id"] for item in results}
+        assert distinct_id in returned_ids
+        # Exactly one of the two wire copies appears at top level.
+        assert len(returned_ids & {wire_bbc_id, wire_guardian_id}) == 1
+
+        winner = next(item for item in results if item["id"] in {wire_bbc_id, wire_guardian_id})
+        other_id = wire_guardian_id if winner["id"] == wire_bbc_id else wire_bbc_id
+        assert len(winner["duplicates"]) == 1
+        assert winner["duplicates"][0]["id"] == other_id
+        assert set(winner["duplicates"][0].keys()) == {
+            "id",
+            "url",
+            "title",
+            "source",
+            "lang",
+            "published_at",
+        }
+
+        distinct_item = next(item for item in results if item["id"] == distinct_id)
+        assert distinct_item["duplicates"] == []
+
+        # Tombstone the duplicate member and verify duplicates[] updates to [].
+        staged_del = stage_snapshot(
+            pg_conn,
+            s3_client,
+            bucket=settings.staging_bucket,
+            article_id=other_id,
+            path="live",
+            staged_at=t0 + timedelta(minutes=20),
+            build_snapshot=lambda v: StagedArticleDelete(
+                article_id=other_id,
+                version=v,
+                published_day=t0.date(),
+                staged_at=t0 + timedelta(minutes=20),
+                superseded_by=winner["id"],
+                reason="identity_collision",
+                pipeline_version=nse.__version__,
+            ),
+        )
+        assert (
+            indexer.index_staging_key(pg_conn, s3_client, staged_del.staging_key).status
+            == "deleted"
+        )
+
+        resp_after = client.get(
+            "/v1/search",
+            params={"q": "ECB Frankfurt eurozone inflation", "limit": 10},
+            headers=headers,
+        )
+        assert resp_after.status_code == 200
+        results_after = resp_after.json()["results"]
+        winner_after = next(item for item in results_after if item["id"] == winner["id"])
+        assert winner_after["duplicates"] == []

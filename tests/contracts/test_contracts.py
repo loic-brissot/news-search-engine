@@ -396,6 +396,47 @@ def test_postgres_serve_articles_spec() -> None:
     assert by_name["canonical_url"]["nullable"] is True
 
 
+def test_silver_holds_no_grouping_field_while_serve_holds_duplicate_group_id() -> None:
+    """D13 / TASK-42 AC #3: grouping lives in serve.articles, never written to silver."""
+    forbidden_grouping_fields = {
+        "duplicate_group_id",
+        "duplicates",
+        "duplicate_group",
+        "group_id",
+    }
+
+    for table_name, model in SILVER_TABLE_MODELS.items():
+        model_fields = set(model.model_fields.keys())
+        assert not (model_fields & forbidden_grouping_fields), (
+            f"Silver model {table_name} must not contain grouping fields: "
+            f"{sorted(model_fields & forbidden_grouping_fields)}"
+        )
+
+        iceberg_fields = {f.name for f in ICEBERG_TABLE_SCHEMAS[table_name].fields}
+        assert not (iceberg_fields & forbidden_grouping_fields), (
+            f"Iceberg schema {table_name} must not contain grouping fields: "
+            f"{sorted(iceberg_fields & forbidden_grouping_fields)}"
+        )
+
+        committed_iceberg = json.loads(
+            (DEFAULT_SCHEMAS_DIR / "iceberg" / f"{table_name}.json").read_text(encoding="utf-8")
+        )
+        committed_names = {f["name"] for f in committed_iceberg["fields"]}
+        assert not (committed_names & forbidden_grouping_fields), (
+            f"Committed schemas/iceberg/{table_name}.json must not contain grouping fields"
+        )
+
+    serve_spec = json.loads(
+        (DEFAULT_SCHEMAS_DIR / "postgres" / "serve_articles.json").read_text(encoding="utf-8")
+    )
+    serve_cols = {c["name"]: c for c in serve_spec["columns"]}
+    assert serve_cols["duplicate_group_id"] == {
+        "name": "duplicate_group_id",
+        "pg_type": "text",
+        "nullable": True,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Schema drift checks (AC #3, #4)
 # ---------------------------------------------------------------------------

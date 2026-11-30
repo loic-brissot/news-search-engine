@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from nse.contracts.snapshots import SummarySource
 from nse.embeddings.e5 import Embedder
@@ -19,6 +20,19 @@ CANDIDATE_LIMIT: int = 100
 RRF_K: int = 60
 DEFAULT_SEARCH_LIMIT: int = 10
 MAX_SEARCH_LIMIT: int = 50
+
+
+class SearchDuplicateResult(BaseModel):
+    """Other member of an exact-duplicate group returned in `duplicates[]` (D4, D13, D16)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    url: str
+    title: str
+    source: str
+    lang: str
+    published_at: datetime
 
 
 class SearchArticleResult(BaseModel):
@@ -38,6 +52,21 @@ class SearchArticleResult(BaseModel):
     source: str
     lang: str
     published_at: datetime
+    duplicates: list[SearchDuplicateResult] = Field(default_factory=list)
+    score: float
+
+
+@dataclass(frozen=True, slots=True)
+class _RankedCandidate:
+    id: str
+    url: str
+    title: str
+    summary: str | None
+    summary_source: SummarySource
+    source: str
+    lang: str
+    published_at: datetime
+    duplicate_group_id: str | None
     score: float
 
 
@@ -255,7 +284,8 @@ def hybrid_search(
                 summary_source,
                 source_id,
                 lang,
-                published_at
+                published_at,
+                duplicate_group_id
             FROM serve.articles
             WHERE article_id = ANY(%s);
             """,
@@ -263,36 +293,125 @@ def hybrid_search(
         )
         rows = cur.fetchall()
 
-    assembled: list[SearchArticleResult] = []
-    for row in rows:
-        article_id = str(row[0])
-        raw_url = str(row[1])
-        canonical_url = str(row[2]) if row[2] is not None else None
-        title = str(row[3])
-        raw_summary = str(row[4]) if row[4] is not None else None
-        summary_source: SummarySource = row[5]
-        source_id = str(row[6])
-        row_lang = str(row[7])
-        published_at = row[8]
-        assert isinstance(published_at, datetime)
+        ranked_candidates: list[_RankedCandidate] = []
+        for row in rows:
+            article_id = str(row[0])
+            raw_url = str(row[1])
+            canonical_url = str(row[2]) if row[2] is not None else None
+            title = str(row[3])
+            raw_summary = str(row[4]) if row[4] is not None else None
+            summary_source: SummarySource = row[5]
+            source_id = str(row[6])
+            row_lang = str(row[7])
+            published_at = row[8]
+            assert isinstance(published_at, datetime)
+            raw_group_id = row[9]
+            duplicate_group_id = (
+                str(raw_group_id).strip() or None if raw_group_id is not None else None
+            )
 
+            ranked_candidates.append(
+                _RankedCandidate(
+                    id=article_id,
+                    url=canonical_url or raw_url,
+                    title=title,
+                    summary=truncate_summary(raw_summary, max_chars=MAX_SUMMARY_CHARS),
+                    summary_source=summary_source,
+                    source=source_id,
+                    lang=row_lang,
+                    published_at=published_at.astimezone(UTC),
+                    duplicate_group_id=duplicate_group_id,
+                    score=rrf_scores[article_id],
+                )
+            )
+
+        ranked_candidates.sort(
+            key=lambda item: (-item.score, -item.published_at.timestamp(), item.id)
+        )
+
+        seen_groups: set[str] = set()
+        winners: list[_RankedCandidate] = []
+        for candidate in ranked_candidates:
+            if candidate.duplicate_group_id is not None:
+                if candidate.duplicate_group_id in seen_groups:
+                    continue
+                seen_groups.add(candidate.duplicate_group_id)
+            winners.append(candidate)
+            if len(winners) >= limit:
+                break
+
+        winning_group_ids = [
+            winner.duplicate_group_id for winner in winners if winner.duplicate_group_id is not None
+        ]
+        members_by_group: dict[str, list[SearchDuplicateResult]] = {}
+        if winning_group_ids:
+            cur.execute(
+                """
+                SELECT
+                    article_id,
+                    raw_url,
+                    canonical_url,
+                    title,
+                    source_id,
+                    lang,
+                    published_at,
+                    duplicate_group_id
+                FROM serve.articles
+                WHERE duplicate_group_id = ANY(%s)
+                ORDER BY published_at DESC, article_id ASC;
+                """,
+                (winning_group_ids,),
+            )
+            for dup_row in cur.fetchall():
+                dup_id = str(dup_row[0])
+                dup_raw_url = str(dup_row[1])
+                dup_canonical_url = str(dup_row[2]) if dup_row[2] is not None else None
+                dup_title = str(dup_row[3])
+                dup_source = str(dup_row[4])
+                dup_lang = str(dup_row[5])
+                dup_published_at = dup_row[6]
+                assert isinstance(dup_published_at, datetime)
+                dup_group_id = str(dup_row[7])
+
+                members_by_group.setdefault(dup_group_id, []).append(
+                    SearchDuplicateResult(
+                        id=dup_id,
+                        url=dup_canonical_url or dup_raw_url,
+                        title=dup_title,
+                        source=dup_source,
+                        lang=dup_lang,
+                        published_at=dup_published_at.astimezone(UTC),
+                    )
+                )
+
+    assembled: list[SearchArticleResult] = []
+    for winner in winners:
+        duplicates = (
+            [
+                member
+                for member in members_by_group.get(winner.duplicate_group_id, [])
+                if member.id != winner.id
+            ]
+            if winner.duplicate_group_id is not None
+            else []
+        )
         assembled.append(
             SearchArticleResult(
-                id=article_id,
-                url=canonical_url or raw_url,
-                title=title,
-                summary=truncate_summary(raw_summary, max_chars=MAX_SUMMARY_CHARS),
-                summary_source=summary_source,
-                source=source_id,
-                lang=row_lang,
-                published_at=published_at.astimezone(UTC),
-                score=rrf_scores[article_id],
+                id=winner.id,
+                url=winner.url,
+                title=winner.title,
+                summary=winner.summary,
+                summary_source=winner.summary_source,
+                source=winner.source,
+                lang=winner.lang,
+                published_at=winner.published_at,
+                duplicates=duplicates,
+                score=winner.score,
             )
         )
 
-    assembled.sort(key=lambda item: (-item.score, -item.published_at.timestamp(), item.id))
     return SearchResponse(
-        results=assembled[:limit],
+        results=assembled,
         total_candidates=len(rrf_scores),
         limit=limit,
     )
@@ -305,6 +424,7 @@ __all__ = [
     "MAX_SUMMARY_CHARS",
     "RRF_K",
     "SearchArticleResult",
+    "SearchDuplicateResult",
     "SearchResponse",
     "fuse_rrf",
     "hybrid_search",

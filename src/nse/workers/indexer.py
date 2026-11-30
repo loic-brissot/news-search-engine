@@ -139,6 +139,14 @@ def format_halfvec_literal(embedding: Sequence[float]) -> str:
     return "[" + ",".join(formatted_values) + "]"
 
 
+def compute_duplicate_group_id(content_hash: str | None) -> str | None:
+    """Compute the serving-side exact-duplicate group ID from body `content_hash` (D13)."""
+    if content_hash is None:
+        return None
+    normalized = content_hash.strip()
+    return normalized or None
+
+
 def upsert_serve_article(
     cur: psycopg.Cursor[Any],
     *,
@@ -179,7 +187,7 @@ def upsert_serve_article(
 ) -> None:
     """Insert or update a single article row in `serve.articles` with FTS and vector."""
     # Exact duplicate grouping by body content_hash (D13).
-    duplicate_group_id = content_hash
+    duplicate_group_id = compute_duplicate_group_id(content_hash)
 
     cur.execute(
         """
@@ -843,6 +851,7 @@ __all__ = [
     "IndexerBatchResult",
     "SQSIndexQueueClient",
     "StagingNotReadyError",
+    "compute_duplicate_group_id",
     "ensure_upcoming_partitions",
     "ensure_week_partition",
     "format_halfvec_literal",

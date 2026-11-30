@@ -1134,3 +1134,188 @@ def test_redelivered_sqs_messages_are_idempotent_and_live_drains_before_backfill
             (live_staged.staging_key,),
         )
         assert cur.fetchone() == ("applied",)
+
+
+def test_duplicate_grouping_upsert_version_change_and_tombstone(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    local_settings: Settings,
+    seed_config: SeedConfig,
+) -> None:
+    """D13 / TASK-42 AC #1 & #2: duplicate_group_id stays accurate across updates."""
+    settings = local_settings
+    t0 = datetime(2026, 11, 29, 10, 0, tzinfo=UTC)
+    shared_hash = "sha256-wire-copy-001"
+    updated_hash = "sha256-wire-copy-002"
+    body = "Identical wire copy body text. " * 15
+
+    id_a = resolve_or_create_article_identity(
+        pg_conn, "https://www.bbc.co.uk/news/wire-a", source_id="bbc-news", first_seen_at=t0
+    )
+    id_b = resolve_or_create_article_identity(
+        pg_conn,
+        "https://www.theguardian.com/world/wire-b",
+        source_id="the-guardian",
+        first_seen_at=t0,
+    )
+    id_c = resolve_or_create_article_identity(
+        pg_conn,
+        "https://www.reuters.com/world/wire-c",
+        source_id="reuters",
+        first_seen_at=t0,
+    )
+    id_d = resolve_or_create_article_identity(
+        pg_conn,
+        "https://www.lemonde.fr/international/wire-d",
+        source_id="le-monde",
+        first_seen_at=t0,
+    )
+
+    indexer = ArticleIndexer(seed_config=seed_config, staging_bucket=settings.staging_bucket)
+
+    # 1. Upsert id_a and id_b with the same content_hash; id_c and id_d without content_hash.
+    def _build_copy(
+        art_id: ArticleIdentity,
+        src: str,
+        c_hash: str | None,
+        c_quality: int,
+        b_text: str | None,
+        version: int,
+    ) -> StagedArticleUpsert:
+        return _make_upsert(
+            art_id,
+            version=version,
+            staged_at=t0,
+            source_id=src,
+            content_hash=c_hash,
+            content_quality=c_quality,
+            body_text=b_text,
+        )
+
+    for art_id, src in ((id_a, "bbc-news"), (id_b, "the-guardian")):
+
+        def _snap_with_hash(
+            v: int, _id: ArticleIdentity = art_id, _src: str = src
+        ) -> StagedArticleUpsert:
+            return _build_copy(_id, _src, shared_hash, 3, body, v)
+
+        staged = stage_snapshot(
+            pg_conn,
+            s3_client,
+            bucket=settings.staging_bucket,
+            article_id=art_id.article_id,
+            path="live",
+            staged_at=t0,
+            build_snapshot=_snap_with_hash,
+        )
+        assert indexer.index_staging_key(pg_conn, s3_client, staged.staging_key).status == "applied"
+
+    for art_id, src in ((id_c, "reuters"), (id_d, "le-monde")):
+
+        def _snap_without_hash(
+            v: int, _id: ArticleIdentity = art_id, _src: str = src
+        ) -> StagedArticleUpsert:
+            return _build_copy(_id, _src, None, 2, None, v)
+
+        staged = stage_snapshot(
+            pg_conn,
+            s3_client,
+            bucket=settings.staging_bucket,
+            article_id=art_id.article_id,
+            path="live",
+            staged_at=t0,
+            build_snapshot=_snap_without_hash,
+        )
+        assert indexer.index_staging_key(pg_conn, s3_client, staged.staging_key).status == "applied"
+
+    with pg_conn.transaction(), pg_conn.cursor() as cur:
+        cur.execute(
+            "SELECT article_id, duplicate_group_id FROM serve.articles ORDER BY article_id;"
+        )
+        groups = dict(cur.fetchall())
+
+    assert groups[id_a.article_id] == shared_hash
+    assert groups[id_b.article_id] == shared_hash
+    assert groups[id_c.article_id] is None
+    assert groups[id_d.article_id] is None
+
+    # 2. Version change: id_c joins shared_hash group; id_b moves to updated_hash.
+    staged_c2 = stage_snapshot(
+        pg_conn,
+        s3_client,
+        bucket=settings.staging_bucket,
+        article_id=id_c.article_id,
+        path="live",
+        staged_at=t0 + timedelta(minutes=5),
+        build_snapshot=lambda v: _make_upsert(
+            id_c,
+            version=v,
+            staged_at=t0 + timedelta(minutes=5),
+            source_id="reuters",
+            content_hash=shared_hash,
+            content_quality=3,
+            body_text=body,
+        ),
+    )
+    assert indexer.index_staging_key(pg_conn, s3_client, staged_c2.staging_key).status == "applied"
+
+    staged_b2 = stage_snapshot(
+        pg_conn,
+        s3_client,
+        bucket=settings.staging_bucket,
+        article_id=id_b.article_id,
+        path="live",
+        staged_at=t0 + timedelta(minutes=5),
+        build_snapshot=lambda v: _make_upsert(
+            id_b,
+            version=v,
+            staged_at=t0 + timedelta(minutes=5),
+            source_id="the-guardian",
+            content_hash=updated_hash,
+            content_quality=3,
+            body_text="Updated body text. " * 15,
+        ),
+    )
+    assert indexer.index_staging_key(pg_conn, s3_client, staged_b2.staging_key).status == "applied"
+
+    with pg_conn.transaction(), pg_conn.cursor() as cur:
+        cur.execute(
+            "SELECT article_id, duplicate_group_id FROM serve.articles ORDER BY article_id;"
+        )
+        groups_after_v2 = dict(cur.fetchall())
+
+    assert groups_after_v2[id_a.article_id] == shared_hash
+    assert groups_after_v2[id_c.article_id] == shared_hash
+    assert groups_after_v2[id_b.article_id] == updated_hash
+    assert groups_after_v2[id_d.article_id] is None
+
+    # 3. Tombstone on id_c removes it from serve.articles while id_a stays in shared_hash group.
+    staged_c_del = stage_snapshot(
+        pg_conn,
+        s3_client,
+        bucket=settings.staging_bucket,
+        article_id=id_c.article_id,
+        path="live",
+        staged_at=t0 + timedelta(minutes=10),
+        build_snapshot=lambda v: StagedArticleDelete(
+            article_id=id_c.article_id,
+            version=v,
+            published_day=id_c.published_day,
+            staged_at=t0 + timedelta(minutes=10),
+            superseded_by=id_a.article_id,
+            reason="identity_collision",
+            pipeline_version="0.1.0",
+        ),
+    )
+    assert (
+        indexer.index_staging_key(pg_conn, s3_client, staged_c_del.staging_key).status == "deleted"
+    )
+
+    with pg_conn.transaction(), pg_conn.cursor() as cur:
+        cur.execute(
+            "SELECT article_id, duplicate_group_id "
+            "FROM serve.articles WHERE duplicate_group_id = %s;",
+            (shared_hash,),
+        )
+        remaining = cur.fetchall()
+    assert remaining == [(id_a.article_id, shared_hash)]

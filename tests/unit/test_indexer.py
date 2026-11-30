@@ -17,6 +17,7 @@ from nse.workers.indexer import (
     ArticleIndexer,
     IndexResult,
     StagingNotReadyError,
+    compute_duplicate_group_id,
     format_halfvec_literal,
     index_sqs_once,
 )
@@ -484,3 +485,17 @@ def test_upsert_article_preserves_initial_indexed_at() -> None:
     upsert_sql = next(sql for sql in executed_sql if "ON CONFLICT" in sql)
     assert "indexed_at = serve.articles.indexed_at" in upsert_sql
     assert "indexed_at = now()" not in upsert_sql
+
+
+@pytest.mark.parametrize(
+    ("content_hash", "expected"),
+    [
+        (None, None),
+        ("", None),
+        ("   ", None),
+        ("sha256-abc123", "sha256-abc123"),
+        ("  sha256-abc123  ", "sha256-abc123"),
+    ],
+)
+def test_compute_duplicate_group_id(content_hash: str | None, expected: str | None) -> None:
+    assert compute_duplicate_group_id(content_hash) == expected
