@@ -11,10 +11,11 @@ import threading
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from types import FrameType
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 from urllib.parse import urlsplit
 
 import psycopg
+from pydantic import ValidationError
 
 import nse
 from nse.config import Settings, get_settings
@@ -30,9 +31,8 @@ from nse.contracts.snapshots import (
     SummarySource,
     UrlAliasInput,
 )
+from nse.db.blocklist import is_blocked
 from nse.db.quality import (
-    record_filtered_reason,
-    record_invalid_reason,
     record_lang_disagreement,
     record_page_extraction_outcome,
 )
@@ -81,6 +81,13 @@ from nse.urls.identity import (
     resolve_or_create_article_identity,
 )
 from nse.urls.normalize import InvalidUrlError, extract_url_host, normalize_url, url_sha256
+from nse.validation import (
+    S3QuarantinePutClient,
+    route_filtered_outcome,
+    route_invalid_outcome,
+    validate_date_not_absurd,
+    validate_phase1_feed_item,
+)
 from nse.workers.feed_poller import compute_item_fingerprint
 
 logger = logging.getLogger(__name__)
@@ -136,6 +143,9 @@ class ProcessResult:
     staging_key: str | None = None
     reason: RejectionReason | None = None
     snapshot: StagedArticleUpsert | None = None
+    quarantine_key: str | None = None
+    quarantine_pointer: str | None = None
+    outcome_key: str | None = None
 
 
 Phase1Result = ProcessResult
@@ -649,6 +659,7 @@ class Processor:
         seed_config: SeedConfig,
         embedder: Embedder,
         staging_bucket: str,
+        quarantine_bucket: str | None = None,
         pipeline_version: str = nse.__version__,
         sqs_client: SQSArticleFetchSendClient | None = None,
         article_fetch_queue_url: str | None = None,
@@ -661,6 +672,11 @@ class Processor:
         self.seed_config = seed_config
         self.embedder = embedder
         self.staging_bucket = staging_bucket.strip()
+        self.quarantine_bucket = (
+            quarantine_bucket.strip()
+            if quarantine_bucket is not None and quarantine_bucket.strip()
+            else get_settings().quarantine_bucket
+        )
         self.pipeline_version = pipeline_version.strip()
         self.sqs_client = sqs_client
         self.article_fetch_queue_url = (
@@ -721,23 +737,97 @@ class Processor:
         if message.kind != "feed_item":
             raise ValueError(f"Phase1Processor only handles kind='feed_item', got {message.kind!r}")
 
-        # Validate Phase 1 inputs BEFORE any identity creation, embedding, or staging.
-        clean_title = _clean_optional_text(message.title)
-        if clean_title is None:
-            return ProcessResult(status="invalid", reason=InvalidReason.MISSING_TITLE)
-
-        try:
-            normalize_url(message.raw_url)
-        except InvalidUrlError:
-            return ProcessResult(status="invalid", reason=InvalidReason.INVALID_URL)
-
-        publisher = self.seed_config.get_publisher(message.source_id)
-
         assert_no_open_transaction(conn)
-
         staged_at = (
             coerce_utc_datetime(now, field_name="now") if now is not None else datetime.now(UTC)
         )
+
+        # Phase 1 structural validation BEFORE identity creation, embedding, or staging.
+        structural = validate_phase1_feed_item(
+            title=message.title,
+            raw_url=message.raw_url,
+            published_at=message.published_at,
+            updated_at=message.updated_at,
+            reference_time=staged_at,
+        )
+        if not structural.valid:
+            invalid_reason = (
+                structural.reason
+                if isinstance(structural.reason, InvalidReason)
+                else InvalidReason.SCHEMA_VALIDATION_FAILED
+            )
+            routed = route_invalid_outcome(
+                conn,
+                cast(S3QuarantinePutClient, s3_client),
+                quarantine_bucket=self.quarantine_bucket,
+                source_id=message.source_id,
+                reason=invalid_reason,
+                error=structural.detail or invalid_reason.value,
+                stage=structural.stage,
+                ingest_path="live",
+                occurred_at=staged_at,
+                raw_url=message.raw_url,
+                article_id=message.article_id,
+                emitted_key=message.emitted_key,
+                bronze_pointer=message.bronze_pointer,
+                detail=structural.detail,
+                pipeline_version=self.pipeline_version,
+                replay_message=message,
+                replay_queue="process",
+            )
+            return ProcessResult(
+                status="invalid",
+                article_id=message.article_id,
+                reason=invalid_reason,
+                quarantine_key=routed.quarantine_key,
+                quarantine_pointer=routed.quarantine_pointer,
+                outcome_key=routed.outcome_key,
+            )
+
+        assert structural.title is not None
+        assert structural.normalized_url is not None
+        clean_title = structural.title
+
+        publisher = self.seed_config.get_publisher(message.source_id)
+
+        # Phase 1 policy validation: ctl.blocklist + publisher article_path_allow.
+        policy = validate_phase1_feed_item(
+            title=clean_title,
+            raw_url=structural.normalized_url,
+            published_at=message.published_at,
+            updated_at=message.updated_at,
+            reference_time=staged_at,
+            publisher=publisher,
+            conn=conn,
+        )
+        if not policy.valid:
+            filtered_reason = (
+                policy.reason
+                if isinstance(policy.reason, FilteredReason)
+                else FilteredReason.BLOCKED
+            )
+            routed = route_filtered_outcome(
+                conn,
+                source_id=publisher.id,
+                reason=filtered_reason,
+                stage=policy.stage,
+                ingest_path="live",
+                occurred_at=staged_at,
+                lang=message.feed_lang or publisher.lang,
+                raw_url=structural.normalized_url,
+                article_id=message.article_id,
+                emitted_key=message.emitted_key,
+                bronze_pointer=message.bronze_pointer,
+                detail=policy.detail,
+                pipeline_version=self.pipeline_version,
+            )
+            return ProcessResult(
+                status="filtered",
+                article_id=message.article_id,
+                reason=filtered_reason,
+                outcome_key=routed.outcome_key,
+            )
+
         raw_clean_summary = _clean_optional_text(message.summary)
         clean_summary = truncate_summary(raw_clean_summary)
 
@@ -762,16 +852,25 @@ class Processor:
                     day=staged_at.date(),
                 )
             filtered_reason = lang_result.filtered_reason or FilteredReason.UNSUPPORTED_LANGUAGE
-            record_filtered_reason(
+            routed = route_filtered_outcome(
                 conn,
-                publisher.id,
-                filtered_reason,
+                source_id=publisher.id,
+                reason=filtered_reason,
+                stage="langid",
+                ingest_path="live",
+                occurred_at=staged_at,
                 lang=lang_result.lang,
-                day=staged_at.date(),
+                raw_url=structural.normalized_url,
+                article_id=message.article_id,
+                emitted_key=message.emitted_key,
+                bronze_pointer=message.bronze_pointer,
+                detail=f"Unsupported language {lang_result.lang!r}",
+                pipeline_version=self.pipeline_version,
             )
             return ProcessResult(
                 status="filtered",
                 reason=filtered_reason,
+                outcome_key=routed.outcome_key,
             )
 
         first_seen_at = (
@@ -843,10 +942,26 @@ class Processor:
                 last_staged_key,
             )
             if is_tombstone:
+                routed = route_filtered_outcome(
+                    conn,
+                    source_id=publisher.id,
+                    reason=FilteredReason.BLOCKED,
+                    stage="validate",
+                    ingest_path="live",
+                    occurred_at=staged_at,
+                    lang=lang_result.lang,
+                    raw_url=identity.normalized_url,
+                    article_id=identity.article_id,
+                    emitted_key=message.emitted_key,
+                    bronze_pointer=message.bronze_pointer,
+                    detail="Article already superseded or tombstoned",
+                    pipeline_version=self.pipeline_version,
+                )
                 return ProcessResult(
                     status="filtered",
                     article_id=identity.article_id,
                     reason=FilteredReason.BLOCKED,
+                    outcome_key=routed.outcome_key,
                 )
 
         summary_source: SummarySource = "rss" if clean_summary is not None else "none"
@@ -952,6 +1067,37 @@ class Processor:
 
             snapshot_builder = _build_fresh_snapshot
 
+        try:
+            snapshot_builder(1)
+        except ValidationError as exc:
+            routed_schema = route_invalid_outcome(
+                conn,
+                cast(S3QuarantinePutClient, s3_client),
+                quarantine_bucket=self.quarantine_bucket,
+                source_id=publisher.id,
+                reason=InvalidReason.SCHEMA_VALIDATION_FAILED,
+                error=str(exc),
+                stage="validate",
+                ingest_path="live",
+                occurred_at=staged_at,
+                lang=lang_result.lang,
+                raw_url=identity.normalized_url,
+                article_id=identity.article_id,
+                emitted_key=message.emitted_key,
+                bronze_pointer=message.bronze_pointer,
+                pipeline_version=self.pipeline_version,
+                replay_message=message,
+                replay_queue="process",
+            )
+            return ProcessResult(
+                status="invalid",
+                article_id=identity.article_id,
+                reason=InvalidReason.SCHEMA_VALIDATION_FAILED,
+                quarantine_key=routed_schema.quarantine_key,
+                quarantine_pointer=routed_schema.quarantine_pointer,
+                outcome_key=routed_schema.outcome_key,
+            )
+
         staged = stage_snapshot(
             conn,
             s3_client,
@@ -1019,6 +1165,37 @@ class Processor:
             else staged_at
         )
 
+        # 0. Check ctl.blocklist before loading/extracting bronze content.
+        urls_to_check = [u for u in (message.raw_url, message.final_url) if u]
+        for check_candidate in urls_to_check:
+            try:
+                if is_blocked(conn, check_candidate, publisher_hosts=publisher.article_hosts):
+                    if message.article_id and message.article_id.strip():
+                        _mark_phase2_skipped(conn, message.article_id.strip(), now=staged_at)
+                    routed = route_filtered_outcome(
+                        conn,
+                        source_id=publisher.id,
+                        reason=FilteredReason.BLOCKED,
+                        stage="validate",
+                        ingest_path="live",
+                        occurred_at=staged_at,
+                        lang=publisher.lang,
+                        raw_url=check_candidate,
+                        article_id=message.article_id,
+                        emitted_key=message.emitted_key,
+                        bronze_pointer=message.bronze_pointer,
+                        detail="Blocked by ctl.blocklist",
+                        pipeline_version=self.pipeline_version,
+                    )
+                    return ProcessResult(
+                        status="filtered",
+                        article_id=message.article_id,
+                        reason=FilteredReason.BLOCKED,
+                        outcome_key=routed.outcome_key,
+                    )
+            except InvalidUrlError:
+                continue
+
         # 1. Resolve target article_id (following superseded_by) and check inflight state.
         target = _resolve_phase2_target(conn, message)
         if target.inflight_staging_key is not None:
@@ -1036,10 +1213,26 @@ class Processor:
         )
         if is_tombstone:
             _mark_phase2_skipped(conn, target.article_id, now=staged_at)
+            routed = route_filtered_outcome(
+                conn,
+                source_id=publisher.id,
+                reason=FilteredReason.BLOCKED,
+                stage="validate",
+                ingest_path="live",
+                occurred_at=staged_at,
+                lang=publisher.lang,
+                raw_url=target.raw_url,
+                article_id=target.article_id,
+                emitted_key=message.emitted_key,
+                bronze_pointer=message.bronze_pointer,
+                detail="Article already superseded or tombstoned",
+                pipeline_version=self.pipeline_version,
+            )
             return ProcessResult(
                 status="filtered",
                 article_id=target.article_id,
                 reason=FilteredReason.BLOCKED,
+                outcome_key=routed.outcome_key,
             )
 
         raw_html_bytes = _read_bronze_html_bytes(s3_client, message.bronze_pointer)
@@ -1066,12 +1259,20 @@ class Processor:
             lang_for_counts = (
                 existing_snapshot.lang if existing_snapshot is not None else publisher.lang
             )
-            record_filtered_reason(
+            routed = route_filtered_outcome(
                 conn,
-                publisher.id,
-                FilteredReason.TDM_OPT_OUT,
+                source_id=publisher.id,
+                reason=FilteredReason.TDM_OPT_OUT,
+                stage="validate",
+                ingest_path="live",
+                occurred_at=staged_at,
                 lang=lang_for_counts,
-                day=staged_at.date(),
+                raw_url=check_url,
+                article_id=target.article_id,
+                emitted_key=message.emitted_key,
+                bronze_pointer=message.bronze_pointer,
+                detail="TDM opt-out reserved for host",
+                pipeline_version=self.pipeline_version,
             )
             _mark_phase2_skipped(conn, target.article_id, now=staged_at)
             if existing_snapshot is not None and existing_snapshot.body_text is not None:
@@ -1120,6 +1321,7 @@ class Processor:
                 status="filtered",
                 article_id=target.article_id,
                 reason=FilteredReason.TDM_OPT_OUT,
+                outcome_key=routed.outcome_key,
             )
 
         # 3. Extract article HTML (TASK-25).
@@ -1136,18 +1338,71 @@ class Processor:
                 or (existing_snapshot.lang if existing_snapshot is not None else None)
                 or publisher.lang
             )
-            record_invalid_reason(
+            routed_inv = route_invalid_outcome(
                 conn,
-                publisher.id,
-                invalid_reason,
+                cast(S3QuarantinePutClient, s3_client),
+                quarantine_bucket=self.quarantine_bucket,
+                source_id=publisher.id,
+                reason=invalid_reason,
+                error=f"HTML extraction failed: {invalid_reason.value}",
+                stage="extract",
+                ingest_path="live",
+                occurred_at=staged_at,
                 lang=count_lang,
-                day=staged_at.date(),
+                raw_url=extraction_url,
+                article_id=target.article_id,
+                emitted_key=message.emitted_key,
+                bronze_pointer=message.bronze_pointer,
+                pipeline_version=self.pipeline_version,
+                replay_message=message,
+                replay_queue="process",
             )
             return ProcessResult(
                 status="invalid",
                 article_id=target.article_id,
                 reason=invalid_reason,
+                quarantine_key=routed_inv.quarantine_key,
+                quarantine_pointer=routed_inv.quarantine_pointer,
+                outcome_key=routed_inv.outcome_key,
             )
+
+        for dt_candidate, dt_label in (
+            (extraction.published_at, "published_at"),
+            (extraction.updated_at, "updated_at"),
+        ):
+            date_check = validate_date_not_absurd(
+                dt_candidate,
+                reference_time=staged_at,
+                field_name=dt_label,
+            )
+            if not date_check.valid:
+                routed_date = route_invalid_outcome(
+                    conn,
+                    cast(S3QuarantinePutClient, s3_client),
+                    quarantine_bucket=self.quarantine_bucket,
+                    source_id=publisher.id,
+                    reason=InvalidReason.ABSURD_DATE,
+                    error=date_check.detail or "Absurd date in extracted HTML metadata",
+                    stage="validate",
+                    ingest_path="live",
+                    occurred_at=staged_at,
+                    lang=extraction.declared_lang or publisher.lang,
+                    raw_url=extraction_url,
+                    article_id=target.article_id,
+                    emitted_key=message.emitted_key,
+                    bronze_pointer=message.bronze_pointer,
+                    pipeline_version=self.pipeline_version,
+                    replay_message=message,
+                    replay_queue="process",
+                )
+                return ProcessResult(
+                    status="invalid",
+                    article_id=target.article_id,
+                    reason=InvalidReason.ABSURD_DATE,
+                    quarantine_key=routed_date.quarantine_key,
+                    quarantine_pointer=routed_date.quarantine_pointer,
+                    outcome_key=routed_date.outcome_key,
+                )
 
         # 4. Identify language on extracted body (when stored) or title + summary (§5.2, TASK-26).
         active_detector: LangPredictor = (
@@ -1179,18 +1434,27 @@ class Processor:
             )
         if not lang_result.accepted:
             filtered_reason = lang_result.filtered_reason or FilteredReason.UNSUPPORTED_LANGUAGE
-            record_filtered_reason(
+            routed_lang = route_filtered_outcome(
                 conn,
-                publisher.id,
-                filtered_reason,
+                source_id=publisher.id,
+                reason=filtered_reason,
+                stage="langid",
+                ingest_path="live",
+                occurred_at=staged_at,
                 lang=lang_result.lang,
-                day=staged_at.date(),
+                raw_url=extraction_url,
+                article_id=target.article_id,
+                emitted_key=message.emitted_key,
+                bronze_pointer=message.bronze_pointer,
+                detail=f"Unsupported language {lang_result.lang!r}",
+                pipeline_version=self.pipeline_version,
             )
             _mark_phase2_skipped(conn, target.article_id, now=staged_at)
             return ProcessResult(
                 status="filtered",
                 article_id=target.article_id,
                 reason=filtered_reason,
+                outcome_key=routed_lang.outcome_key,
             )
 
         # 5. Register final_url (redirect) and rel=canonical (canonical) as aliases of article_id,
@@ -1243,10 +1507,26 @@ class Processor:
                         pipeline_version=self.pipeline_version,
                     )
                     _mark_phase2_skipped(conn, survivor_id, now=staged_at)
+                    routed_surv = route_filtered_outcome(
+                        conn,
+                        source_id=publisher.id,
+                        reason=FilteredReason.BLOCKED,
+                        stage="validate",
+                        ingest_path="live",
+                        occurred_at=staged_at,
+                        lang=lang_result.lang,
+                        raw_url=survivor_raw_url,
+                        article_id=survivor_id,
+                        emitted_key=message.emitted_key,
+                        bronze_pointer=message.bronze_pointer,
+                        detail="Survivor article already tombstoned",
+                        pipeline_version=self.pipeline_version,
+                    )
                     return ProcessResult(
                         status="filtered",
                         article_id=survivor_id,
                         reason=FilteredReason.BLOCKED,
+                        outcome_key=routed_surv.outcome_key,
                     )
 
             base_survivor_snapshot = original_survivor_snapshot
@@ -1354,12 +1634,20 @@ class Processor:
         # 7. Handle body_too_short (< 200 chars): count filtered, never quarantine, keep <= 2.
         if extraction.status == "filtered":
             short_reason = extraction.filtered_reason or FilteredReason.BODY_TOO_SHORT
-            record_filtered_reason(
+            routed_short = route_filtered_outcome(
                 conn,
-                publisher.id,
-                short_reason,
+                source_id=publisher.id,
+                reason=short_reason,
+                stage="extract",
+                ingest_path=merged.ingest_path,
+                occurred_at=staged_at,
                 lang=lang_result.lang,
-                day=staged_at.date(),
+                raw_url=merged.raw_url,
+                article_id=survivor_id,
+                emitted_key=message.emitted_key,
+                bronze_pointer=message.bronze_pointer,
+                detail=f"Extracted body length {extraction.body_length} below minimum 200 chars",
+                pipeline_version=self.pipeline_version,
             )
             record_page_extraction_outcome(
                 conn,
@@ -1432,6 +1720,7 @@ class Processor:
                 staging_key=staged_short_key,
                 reason=short_reason,
                 snapshot=built_short,
+                outcome_key=routed_short.outcome_key,
             )
 
         # 8. Body content_hash deduplication & no-op check (AC #5).
@@ -1501,6 +1790,37 @@ class Processor:
                 embedding=embedding,
             )
             return built_snapshot
+
+        try:
+            _build_phase2_snapshot(1)
+        except ValidationError as exc:
+            routed_schema = route_invalid_outcome(
+                conn,
+                cast(S3QuarantinePutClient, s3_client),
+                quarantine_bucket=self.quarantine_bucket,
+                source_id=publisher.id,
+                reason=InvalidReason.SCHEMA_VALIDATION_FAILED,
+                error=str(exc),
+                stage="validate",
+                ingest_path=merged.ingest_path,
+                occurred_at=staged_at,
+                lang=merged.lang,
+                raw_url=merged.raw_url,
+                article_id=survivor_id,
+                emitted_key=message.emitted_key,
+                bronze_pointer=message.bronze_pointer,
+                pipeline_version=self.pipeline_version,
+                replay_message=message,
+                replay_queue="process",
+            )
+            return ProcessResult(
+                status="invalid",
+                article_id=survivor_id,
+                reason=InvalidReason.SCHEMA_VALIDATION_FAILED,
+                quarantine_key=routed_schema.quarantine_key,
+                quarantine_pointer=routed_schema.quarantine_pointer,
+                outcome_key=routed_schema.outcome_key,
+            )
 
         staged = stage_snapshot(
             conn,
@@ -1800,6 +2120,7 @@ def run_processor_loop(
         seed_config=seed_config,
         embedder=active_embedder,
         staging_bucket=cfg.staging_bucket,
+        quarantine_bucket=cfg.quarantine_bucket,
         sqs_client=sqs_client,
         article_fetch_queue_url=article_fetch_queue_url,
         lang_detector=active_lang_detector,

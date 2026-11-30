@@ -17,14 +17,33 @@ from nse.admin.apikeys import (
     verify_api_key,
 )
 from nse.admin.cli import build_parser, main
+from nse.admin.dlq import (
+    DLQ_QUEUE_CHOICES,
+    DlqRedriveResult,
+    DlqTargetQueue,
+    redrive_dlq,
+    resolve_dlq_pair,
+    run_dlq_redrive,
+)
+from nse.admin.quarantine import (
+    QuarantineReplayResult,
+    replay_quarantine,
+    resolve_quarantine_prefix,
+    resolve_target_queue_url,
+    run_quarantine_replay,
+)
 
 __all__ = [
     "API_KEY_DISPLAY_PREFIX_LEN",
     "API_KEY_PREFIX",
     "API_KEY_PREFIX_VISIBLE_CHARS",
     "API_KEY_TOKEN_BYTES",
+    "DLQ_QUEUE_CHOICES",
     "ApiKeyRecord",
     "CreatedApiKey",
+    "DlqRedriveResult",
+    "DlqTargetQueue",
+    "QuarantineReplayResult",
     "build_parser",
     "constant_time_hash_equals",
     "create_api_key",
@@ -33,6 +52,13 @@ __all__ = [
     "hash_api_key",
     "list_api_keys",
     "main",
+    "redrive_dlq",
+    "replay_quarantine",
+    "resolve_dlq_pair",
+    "resolve_quarantine_prefix",
+    "resolve_target_queue_url",
     "revoke_api_key",
+    "run_dlq_redrive",
+    "run_quarantine_replay",
     "verify_api_key",
 ]

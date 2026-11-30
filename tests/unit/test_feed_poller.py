@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, cast
 
@@ -75,6 +75,8 @@ class _InMemoryFeedDB:
         self.states: dict[str, dict[str, Any]] = {}
         self.seen: dict[tuple[str, str], tuple[str, datetime, datetime]] = {}
         self.hosts: dict[str, dict[str, Any]] = {}
+        self.reason_counts: dict[tuple[date, str, str, str], int] = {}
+        self.outcome_log: dict[str, dict[str, Any]] = {}
 
     def transaction(self) -> _InMemoryFeedDB:
         return self
@@ -216,6 +218,21 @@ class _InMemoryFeedCursor:
                     disabled_rows.append((url,))
             self._result_all = disabled_rows
             self._result_one = disabled_rows[0] if disabled_rows else None
+        elif "INSERT INTO OPS.REASON_COUNTS" in normalized:
+            target_day, outcome_kind, reason_code, source_id, delta = params
+            rkey = (target_day, outcome_kind, reason_code, source_id)
+            self._db.reason_counts[rkey] = self._db.reason_counts.get(rkey, 0) + delta
+        elif "INSERT INTO OPS.OUTCOME_LOG" in normalized:
+            outcome_key = str(params[0])
+            self._db.outcome_log.setdefault(
+                outcome_key,
+                {
+                    "outcome_key": outcome_key,
+                    "outcome_kind": params[4],
+                    "reason_code": params[5],
+                    "stage": params[6],
+                },
+            )
         elif "FROM CTL.HOST_STATE" in normalized:
             assert isinstance(params, Mapping)
             host = str(params["host"])

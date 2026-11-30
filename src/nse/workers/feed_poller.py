@@ -26,7 +26,8 @@ import psycopg
 
 from nse.config import Settings, get_settings
 from nse.contracts.messages import ProcessMessage
-from nse.contracts.reasons import InvalidReason, OutcomeKind
+from nse.contracts.reasons import FilteredReason, InvalidReason, OutcomeKind
+from nse.db.quality import record_outcome_event
 from nse.local_stack import create_s3_client, create_sqs_client
 from nse.politeness import PolitenessClient
 from nse.seeds import PublisherConfig, SeedConfig, load_seed_config
@@ -40,13 +41,24 @@ from nse.staging.phase2_outbox import (
     sweep_phase2_outbox,
 )
 from nse.urls.normalize import InvalidUrlError, extract_url_host, normalize_url
+from nse.validation.routing import (
+    QUARANTINE_KEY_PREFIX as QUARANTINE_KEY_PREFIX,
+)
+from nse.validation.routing import (
+    build_quarantine_key as build_quarantine_key,
+)
+from nse.validation.routing import (
+    build_quarantine_pointer as build_quarantine_pointer,
+)
+from nse.validation.routing import (
+    route_filtered_outcome,
+)
 
 logger = logging.getLogger(__name__)
 
 type BronzeKind = Literal["feed", "article"]
 
 BRONZE_KEY_PREFIX = "bronze/v1"
-QUARANTINE_KEY_PREFIX = "quarantine/v1"
 MIN_POLL_INTERVAL_SECONDS = 120
 MAX_POLL_INTERVAL_SECONDS = 600
 DEFAULT_POLL_INTERVAL_SECONDS = 300
@@ -323,33 +335,6 @@ def build_bronze_pointer(bucket: str, bronze_key: str) -> str:
     return f"s3://{cleaned_bucket}/{cleaned_key}"
 
 
-def build_quarantine_key(
-    host: str,
-    quarantined_at: datetime,
-    body_sha256: str,
-) -> str:
-    """Build the quarantine S3 key for an invalid feed (§4.4, D8).
-
-    Format: `quarantine/v1/host={host}/dt={YYYY-MM-DD}/{sha256}.json`
-    """
-    normalized_host = _normalize_storage_host(host, label="quarantine")
-    normalized_sha = _normalize_storage_sha256(body_sha256)
-    quarantined_utc = coerce_utc_datetime(quarantined_at, field_name="quarantined_at")
-    dt_str = quarantined_utc.strftime("%Y-%m-%d")
-    return f"{QUARANTINE_KEY_PREFIX}/host={normalized_host}/dt={dt_str}/{normalized_sha}.json"
-
-
-def build_quarantine_pointer(bucket: str, quarantine_key: str) -> str:
-    """Build the canonical `s3://{bucket}/{key}` quarantine pointer URI."""
-    cleaned_bucket = bucket.strip()
-    cleaned_key = quarantine_key.strip().lstrip("/")
-    if not cleaned_bucket:
-        raise ValueError("bucket must be a non-empty string")
-    if not cleaned_key:
-        raise ValueError("quarantine_key must be a non-empty string")
-    return f"s3://{cleaned_bucket}/{cleaned_key}"
-
-
 def build_feed_quarantine_payload(
     *,
     reason: InvalidReason,
@@ -360,22 +345,29 @@ def build_feed_quarantine_payload(
     error: str,
     quarantined_at: datetime,
     body_sha256: str,
+    quarantine_pointer: str | None = None,
 ) -> dict[str, Any]:
     """Build the structured JSON envelope written to S3 quarantine for unparsable feeds."""
     quarantined_utc = coerce_utc_datetime(quarantined_at, field_name="quarantined_at")
-    return {
+    payload: dict[str, Any] = {
         "schema_version": 1,
         "kind": "feed",
         "outcome": OutcomeKind.INVALID.value,
+        "outcome_kind": OutcomeKind.INVALID.value,
         "reason": reason.value,
+        "reason_code": reason.value,
         "bronze_pointer": bronze_pointer,
         "feed_url": feed_url,
         "publisher_id": publisher_id,
+        "source_id": publisher_id,
         "host": host,
         "body_sha256": body_sha256,
         "error": error,
         "quarantined_at": quarantined_utc.isoformat(),
     }
+    if quarantine_pointer is not None:
+        payload["quarantine_pointer"] = quarantine_pointer
+    return payload
 
 
 def compute_next_poll_interval(
@@ -995,6 +987,18 @@ class FeedPoller:
 
         robots_result = self._politeness.check_robots(conn, feed_url, now=polled_at)
         if not robots_result.allowed:
+            route_filtered_outcome(
+                conn,
+                source_id=publisher.id,
+                reason=FilteredReason.ROBOTS_DISALLOWED,
+                stage="feed_poll",
+                ingest_path="live",
+                occurred_at=polled_at,
+                lang=publisher.lang,
+                host=robots_result.host,
+                raw_url=feed_url,
+                detail=robots_result.error or "Disallowed by robots.txt",
+            )
             next_poll_at = polled_at + timedelta(seconds=current_interval_s)
             _save_feed_poll_state(
                 conn,
@@ -1272,6 +1276,7 @@ class FeedPoller:
                 error=str(exc),
                 quarantined_at=polled_at,
                 body_sha256=body_sha256,
+                quarantine_pointer=quarantine_pointer,
             )
             s3_client.put_object(
                 Bucket=target_quarantine_bucket,
@@ -1282,6 +1287,20 @@ class FeedPoller:
                     separators=(",", ":"),
                 ).encode("utf-8"),
                 ContentType="application/json",
+            )
+            record_outcome_event(
+                conn,
+                source_id=publisher.id,
+                reason=InvalidReason.UNPARSABLE_XML,
+                stage="feed_poll",
+                ingest_path="live",
+                occurred_at=polled_at,
+                lang=publisher.lang,
+                host=feed_host,
+                raw_url=feed_url,
+                bronze_pointer=bronze_pointer,
+                quarantine_pointer=quarantine_pointer,
+                detail=str(exc),
             )
 
             failures = (state.consecutive_failures if state is not None else 0) + 1

@@ -13,12 +13,20 @@ from nse.db.partitions import (
     partition_name_for_day,
     week_bounds,
 )
-from nse.db.quality import record_filtered_reason, record_lang_disagreement
+from nse.db.quality import (
+    compute_outcome_key,
+    record_filtered_reason,
+    record_invalid_reason,
+    record_lang_disagreement,
+    record_outcome_event,
+    record_page_extraction_outcome,
+)
 
 __all__ = [
     "BlocklistKind",
     "add_blocklist_entry",
     "apply_migrations",
+    "compute_outcome_key",
     "discover_migrations",
     "ensure_upcoming_partitions",
     "ensure_week_partition",
@@ -27,6 +35,9 @@ __all__ = [
     "normalize_blocklist_value",
     "partition_name_for_day",
     "record_filtered_reason",
+    "record_invalid_reason",
     "record_lang_disagreement",
+    "record_outcome_event",
+    "record_page_extraction_outcome",
     "week_bounds",
 ]

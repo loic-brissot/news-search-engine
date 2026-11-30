@@ -718,6 +718,8 @@ class _FakePhase2Conn:
         self.host_state: dict[str, dict[str, Any]] = {}
         self.quality_counts: dict[tuple[date, str, str], dict[str, int]] = {}
         self.reason_counts: dict[tuple[date, str, str, str], int] = {}
+        self.outcome_log: dict[str, dict[str, Any]] = {}
+        self.blocklist: set[tuple[str, str]] = set()
 
     def transaction(self) -> Any:
         class _Tx:
@@ -938,6 +940,32 @@ class _FakePhase2Conn:
                         ):
                             if col in q:
                                 q_entry[col] += delta
+                    return
+
+                if "FROM ctl.blocklist" in q:
+                    if len(params) == 2:
+                        hosts, url = params
+                        if ("url", str(url)) in conn.blocklist or any(
+                            ("host", str(h)) in conn.blocklist for h in hosts
+                        ):
+                            self._one = (1,)
+                    else:
+                        (hosts,) = params
+                        if any(("host", str(h)) in conn.blocklist for h in hosts):
+                            self._one = (1,)
+                    return
+
+                if "INSERT INTO ops.outcome_log" in q:
+                    outcome_key = str(params[0])
+                    conn.outcome_log.setdefault(
+                        outcome_key,
+                        {
+                            "outcome_key": outcome_key,
+                            "outcome_kind": params[4],
+                            "reason_code": params[5],
+                            "quarantine_pointer": params[13],
+                        },
+                    )
                     return
 
                 if "INSERT INTO ops.reason_counts" in q:

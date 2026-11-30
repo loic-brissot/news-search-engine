@@ -11,6 +11,8 @@ from typing import Any
 import psycopg
 
 from nse.admin.apikeys import ApiKeyRecord, create_api_key, list_api_keys, revoke_api_key
+from nse.admin.dlq import DLQ_QUEUE_CHOICES, run_dlq_redrive
+from nse.admin.quarantine import run_quarantine_replay
 from nse.config import get_settings
 
 
@@ -224,6 +226,155 @@ def _register_apikey_commands(
     list_parser.set_defaults(handler=_handle_apikey_list)
 
 
+def _handle_quarantine_replay(args: argparse.Namespace) -> int:
+    database_url: str | None = getattr(args, "database_url", None)
+    result = run_quarantine_replay(
+        database_url=database_url,
+        prefix=args.prefix,
+        key=args.key,
+        host=args.host,
+        dt=args.dt,
+        queue=args.queue,
+        limit=args.limit,
+        dry_run=args.dry_run,
+    )
+    if args.as_json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        mode = "DRY RUN " if result.dry_run else ""
+        print(
+            f"{mode}Quarantine replay ({result.bucket} -> {result.target_queue}): "
+            f"inspected={result.inspected} replayed={result.replayed} "
+            f"would_replay={result.would_replay} "
+            f"skipped_blocked={result.skipped_blocked} "
+            f"skipped_unreplayable={result.skipped_unreplayable}"
+        )
+    return 0
+
+
+def _handle_dlq_redrive(args: argparse.Namespace) -> int:
+    result = run_dlq_redrive(
+        queue=args.queue,
+        max_messages=args.max_messages,
+        dry_run=args.dry_run,
+    )
+    if args.as_json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        mode = "DRY RUN " if result.dry_run else ""
+        print(
+            f"{mode}DLQ redrive ({result.dlq_queue} -> {result.source_queue}): "
+            f"inspected={result.inspected} redriven={result.redriven} "
+            f"would_redrive={result.would_redrive} "
+            f"remaining_approximate={result.remaining_approximate}"
+        )
+    return 0
+
+
+def _register_quarantine_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+    db_parent: argparse.ArgumentParser,
+) -> None:
+    quarantine_parser = subparsers.add_parser(
+        "quarantine",
+        parents=[db_parent],
+        help="Inspect and replay invalid items from S3 quarantine.",
+    )
+    quarantine_subparsers = quarantine_parser.add_subparsers(
+        dest="quarantine_command",
+        required=True,
+    )
+    replay_parser = quarantine_subparsers.add_parser(
+        "replay",
+        parents=[db_parent],
+        help="Replay quarantined envelopes to SQS after verifying ctl.blocklist.",
+    )
+    replay_parser.add_argument(
+        "--prefix",
+        default=None,
+        help="Explicit S3 key prefix under the quarantine bucket.",
+    )
+    replay_parser.add_argument(
+        "--key",
+        default=None,
+        help="Single quarantine S3 object key (or s3:// URI) to replay.",
+    )
+    replay_parser.add_argument(
+        "--host",
+        default=None,
+        help="Filter quarantine objects by normalized host.",
+    )
+    replay_parser.add_argument(
+        "--dt",
+        default=None,
+        help="Filter quarantine objects by UTC date (YYYY-MM-DD).",
+    )
+    replay_parser.add_argument(
+        "--queue",
+        default=None,
+        help="Target SQS queue name or alias (default: nse-process).",
+    )
+    replay_parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Maximum number of quarantine objects to inspect.",
+    )
+    replay_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Inspect and evaluate blocklist/replayability without sending SQS messages.",
+    )
+    replay_parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="Emit machine-readable JSON output.",
+    )
+    replay_parser.set_defaults(handler=_handle_quarantine_replay)
+
+
+def _register_dlq_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    dlq_parser = subparsers.add_parser(
+        "dlq",
+        help="Inspect and redrive SQS dead-letter queues.",
+    )
+    dlq_subparsers = dlq_parser.add_subparsers(
+        dest="dlq_command",
+        required=True,
+    )
+    redrive_parser = dlq_subparsers.add_parser(
+        "redrive",
+        help="Redrive messages from a DLQ back to its source queue.",
+    )
+    redrive_parser.add_argument(
+        "--queue",
+        required=True,
+        choices=list(DLQ_QUEUE_CHOICES),
+        help="Source queue whose -dlq should be redriven.",
+    )
+    redrive_parser.add_argument(
+        "--max-messages",
+        type=int,
+        default=None,
+        help="Maximum number of DLQ messages to inspect/redrive.",
+    )
+    redrive_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Inspect DLQ messages without moving or deleting them.",
+    )
+    redrive_parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="Emit machine-readable JSON output.",
+    )
+    redrive_parser.set_defaults(handler=_handle_dlq_redrive)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the extensible `nse-admin` CLI argument parser."""
     db_parent = argparse.ArgumentParser(add_help=False)
@@ -244,6 +395,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     _register_apikey_commands(subparsers, db_parent)
+    _register_quarantine_commands(subparsers, db_parent)
+    _register_dlq_commands(subparsers)
     return parser
 
 

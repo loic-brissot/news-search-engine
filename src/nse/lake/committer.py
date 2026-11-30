@@ -23,7 +23,15 @@ from pyiceberg.io.pyarrow import schema_to_pyarrow
 from pyiceberg.table import Table
 
 from nse.config import Settings, get_settings
-from nse.contracts.snapshots import StagedArticleDelete, StagedArticleUpsert, StagedSnapshot
+from nse.contracts.reasons import FilteredReason, InvalidReason, OutcomeKind, RejectionReason
+from nse.contracts.snapshots import (
+    SCHEMA_VERSION,
+    IngestPath,
+    StagedArticleDelete,
+    StagedArticleUpsert,
+    StagedSnapshot,
+)
+from nse.contracts.tables import RejectionOutcome, SilverRejection
 from nse.lake.catalog import load_iceberg_catalog
 from nse.lake.tables import (
     WATERMARK_PROPERTY,
@@ -85,6 +93,8 @@ class HourCommitResult:
     articles_deleted: int = 0
     bodies_appended: int = 0
     aliases_appended: int = 0
+    rejections_appended: int = 0
+    rejections_committed: bool = False
     skipped_unfinished_intents: bool = False
     tables_committed: tuple[str, ...] = ()
 
@@ -263,6 +273,95 @@ def _existing_body_keys(
     return existing
 
 
+def _existing_rejection_ids(
+    table: Table,
+    candidate_ids: Sequence[str],
+) -> set[str]:
+    """Return existing `rejection_id` values in `silver.rejections`."""
+    if not candidate_ids or table.current_snapshot() is None:
+        return set()
+
+    existing: set[str] = set()
+    for chunk in _chunked(candidate_ids):
+        arrow = table.scan(
+            row_filter=_in_expr("rejection_id", chunk),
+            selected_fields=("rejection_id",),
+        ).to_arrow()
+        for row in arrow.to_pylist():
+            existing.add(str(row["rejection_id"]))
+    return existing
+
+
+def _parse_rejection_reason(outcome_kind: OutcomeKind, reason_code: str) -> RejectionReason:
+    if outcome_kind == OutcomeKind.FILTERED:
+        return FilteredReason(reason_code)
+    return InvalidReason(reason_code)
+
+
+def _outcome_row_to_silver_rejection_dict(row: tuple[Any, ...]) -> dict[str, Any]:
+    """Map an `ops.outcome_log` row into a validated `SilverRejection` dict for Iceberg."""
+    outcome_key = str(row[0])
+    occurred_at = coerce_utc_datetime(row[1], field_name="occurred_at")
+    ingest_path: IngestPath = "backfill" if str(row[2]) == "backfill" else "live"
+    outcome_kind_raw = str(row[3])
+    outcome_kind: RejectionOutcome = (
+        OutcomeKind.FILTERED
+        if outcome_kind_raw == OutcomeKind.FILTERED.value
+        else OutcomeKind.INVALID
+    )
+    reason_code = str(row[4])
+    reason = _parse_rejection_reason(outcome_kind, reason_code)
+    stage = str(row[5])
+    source_id = str(row[6]) if row[6] is not None else None
+    host = str(row[7]) if row[7] is not None else None
+    raw_url = str(row[8]) if row[8] is not None else None
+    article_id = str(row[9]) if row[9] is not None else None
+    emitted_key = str(row[10]) if row[10] is not None else None
+    bronze_pointer = str(row[11]) if row[11] is not None else None
+    quarantine_pointer = str(row[12]) if row[12] is not None else None
+    detail = str(row[13]) if row[13] is not None else None
+    pipeline_version = str(row[14])
+
+    model = SilverRejection(
+        rejection_id=outcome_key,
+        rejected_day=occurred_at.date(),
+        rejected_at=occurred_at,
+        outcome=outcome_kind,
+        reason=reason,
+        stage=stage,
+        ingest_path=ingest_path,
+        source_id=source_id,
+        host=host,
+        raw_url=raw_url,
+        article_id=article_id,
+        emitted_key=emitted_key,
+        bronze_pointer=bronze_pointer,
+        quarantine_pointer=quarantine_pointer,
+        detail=detail,
+        pipeline_version=pipeline_version,
+        schema_version=SCHEMA_VERSION,
+    )
+    return {
+        "rejection_id": model.rejection_id,
+        "rejected_day": model.rejected_day,
+        "rejected_at": model.rejected_at.astimezone(UTC),
+        "outcome": model.outcome.value,
+        "reason": model.reason.value,
+        "stage": model.stage,
+        "ingest_path": model.ingest_path,
+        "source_id": model.source_id,
+        "host": model.host,
+        "raw_url": model.raw_url,
+        "article_id": model.article_id,
+        "emitted_key": model.emitted_key,
+        "bronze_pointer": model.bronze_pointer,
+        "quarantine_pointer": model.quarantine_pointer,
+        "detail": model.detail,
+        "pipeline_version": model.pipeline_version,
+        "schema_version": model.schema_version,
+    }
+
+
 class LakeCommitter:
     """Single-writer hourly Iceberg committer with per-table snapshot watermarks (D10)."""
 
@@ -300,9 +399,20 @@ class LakeCommitter:
         self,
         tables: dict[str, Table] | None = None,
     ) -> dict[str, datetime | None]:
-        """Return the current `nse.staging_watermark` for each committed silver table."""
+        """Return the current `nse.staging_watermark` for each committed silver article table."""
         resolved = tables if tables is not None else self.ensure_tables()
         return {name: get_table_watermark(resolved[name]) for name in COMMIT_TABLE_ORDER}
+
+    def get_all_watermarks(
+        self,
+        tables: dict[str, Table] | None = None,
+    ) -> dict[str, datetime | None]:
+        """Return the current `nse.staging_watermark` across article tables and `rejections`."""
+        resolved = tables if tables is not None else self.ensure_tables()
+        return {
+            name: get_table_watermark(resolved[name])
+            for name in (*COMMIT_TABLE_ORDER, "rejections")
+        }
 
     def _effective_watermark(
         self,
@@ -444,6 +554,28 @@ class LakeCommitter:
             record_watermark_snapshot(table, effective_watermark)
         return len(upserts), len(deleted_article_ids)
 
+    def _commit_rejections(
+        self,
+        table: Table,
+        *,
+        rejection_rows: Sequence[dict[str, Any]],
+        effective_watermark: datetime,
+    ) -> int:
+        candidate_ids = [str(row["rejection_id"]) for row in rejection_rows]
+        existing_ids = _existing_rejection_ids(table, candidate_ids)
+        new_rows = [row for row in rejection_rows if str(row["rejection_id"]) not in existing_ids]
+        snap_props = {WATERMARK_PROPERTY: format_watermark(effective_watermark)}
+
+        with table.transaction() as tx:
+            tx.append(
+                _arrow_table_from_rows(table, new_rows),
+                snapshot_properties=snap_props,
+            )
+
+        if get_table_watermark(table) != effective_watermark:
+            record_watermark_snapshot(table, effective_watermark)
+        return len(new_rows)
+
     def commit_hour(
         self,
         conn: psycopg.Connection[Any],
@@ -511,16 +643,18 @@ class LakeCommitter:
         # 4. Ensure tables exist and inspect per-table watermarks for crash resumption.
         tables = self.ensure_tables()
         watermarks = self.get_watermarks(tables)
+        rejections_wm = get_table_watermark(tables["rejections"])
 
         tables_to_commit: list[str] = []
         for table_name in COMMIT_TABLE_ORDER:
             wm = watermarks[table_name]
             if force or wm is None or wm < target_hour:
                 tables_to_commit.append(table_name)
-        if not tables_to_commit:
+        commit_rejections = force or rejections_wm is None or rejections_wm < target_hour
+        if not tables_to_commit and not commit_rejections:
             return HourCommitResult(hour=target_hour)
 
-        # 5. Read `written` rows only and keep strictly the highest version per article_id.
+        # 5. Read `written` rows (highest version per article_id) and `ops.outcome_log` rows.
         with conn.transaction(), conn.cursor() as cur:
             cur.execute(
                 """
@@ -533,6 +667,36 @@ class LakeCommitter:
                 (target_hour,),
             )
             raw_rows = cur.fetchall()
+
+            raw_outcome_rows: list[tuple[Any, ...]] = []
+            if commit_rejections:
+                cur.execute(
+                    """
+                    SELECT
+                        outcome_key,
+                        occurred_at,
+                        ingest_path,
+                        outcome_kind,
+                        reason_code,
+                        stage,
+                        source_id,
+                        host,
+                        raw_url,
+                        article_id,
+                        emitted_key,
+                        bronze_pointer,
+                        quarantine_pointer,
+                        detail,
+                        pipeline_version
+                    FROM ops.outcome_log
+                    WHERE hour = %s
+                    ORDER BY occurred_at ASC, outcome_key ASC;
+                    """,
+                    (target_hour,),
+                )
+                raw_outcome_rows = cur.fetchall()
+
+        rejection_rows = [_outcome_row_to_silver_rejection_dict(row) for row in raw_outcome_rows]
 
         winning_rows: list[tuple[str, str, int]] = []
         seen_articles: set[str] = set()
@@ -606,12 +770,23 @@ class LakeCommitter:
             )
             committed_names.append("articles")
 
+        rejections_appended = 0
+        if commit_rejections:
+            effective_rej_wm = self._effective_watermark(rejections_wm, target_hour)
+            rejections_appended = self._commit_rejections(
+                tables["rejections"],
+                rejection_rows=rejection_rows,
+                effective_watermark=effective_rej_wm,
+            )
+
         return HourCommitResult(
             hour=target_hour,
             articles_upserted=articles_upserted,
             articles_deleted=articles_deleted,
             bodies_appended=bodies_appended,
             aliases_appended=aliases_appended,
+            rejections_appended=rejections_appended,
+            rejections_committed=commit_rejections,
             skipped_unfinished_intents=False,
             tables_committed=tuple(committed_names),
         )
@@ -626,11 +801,18 @@ class LakeCommitter:
             cur.execute(
                 """
                 SELECT MIN(hour)
-                FROM ops.staged_log
-                WHERE state IN ('written', 'intended')
-                  AND hour < %s;
+                FROM (
+                    SELECT hour
+                    FROM ops.staged_log
+                    WHERE state IN ('written', 'intended')
+                      AND hour < %s
+                    UNION ALL
+                    SELECT hour
+                    FROM ops.outcome_log
+                    WHERE hour < %s
+                ) AS closed_hours;
                 """,
-                (current_hour,),
+                (current_hour, current_hour),
             )
             row = cur.fetchone()
         if row is None or row[0] is None:
@@ -655,20 +837,24 @@ class LakeCommitter:
 
         tables = self.ensure_tables()
         watermarks = self.get_watermarks(tables)
+        rejections_wm = get_table_watermark(tables["rejections"])
         existing_watermarks = [wm for wm in watermarks.values() if wm is not None]
 
         if len(existing_watermarks) == len(COMMIT_TABLE_ORDER):
-            # All 3 tables have a watermark; resume from the earliest watermark + 1h.
+            # All 3 article tables have a watermark; resume from the earliest watermark + 1h
+            # (or rejections watermark + 1h if rejections lagged behind).
             start_hour = min(existing_watermarks) + timedelta(hours=1)
+            if rejections_wm is not None:
+                start_hour = min(start_hour, rejections_wm + timedelta(hours=1))
         elif not existing_watermarks:
-            # Cold start: begin from the earliest closed hour present in ops.staged_log.
+            # Cold start: begin from earliest closed hour in staged_log / outcome_log.
             earliest_staged = self._earliest_closed_staged_hour(conn, current_hour=current_hour)
             if earliest_staged is None:
                 return []
             start_hour = earliest_staged
         else:
             # Partial crash during the very first hour(s) before every table received a snapshot:
-            # resume at the earliest hour that has not yet landed across all 3 tables.
+            # resume at the earliest hour that has not yet landed across all tables.
             earliest_wm = min(existing_watermarks)
             earliest_staged = self._earliest_closed_staged_hour(conn, current_hour=current_hour)
             start_hour = (

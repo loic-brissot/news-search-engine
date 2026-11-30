@@ -58,10 +58,11 @@ class StubEmbedder:
 
 
 class RecordingS3:
-    """In-memory S3 stub capturing write-once PUT payloads."""
+    """In-memory S3 stub capturing staging and quarantine PUT payloads."""
 
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
+        self.quarantine_objects: dict[str, bytes] = {}
 
     def put_object(
         self,
@@ -70,10 +71,13 @@ class RecordingS3:
         Key: str,
         Body: bytes,
         ContentType: str,
-        ContentEncoding: str,
-        IfNoneMatch: str,
+        ContentEncoding: str = "",
+        IfNoneMatch: str = "",
     ) -> dict[str, Any]:
         assert ContentType == "application/json"
+        if Key.startswith("quarantine/"):
+            self.quarantine_objects[Key] = Body
+            return {"ETag": '"quarantine-stub"'}
         assert ContentEncoding == "gzip"
         assert IfNoneMatch == "*"
         assert Key not in self.objects
@@ -109,6 +113,8 @@ class FakeRegistryConn:
         self.staged_log: dict[str, dict[str, Any]] = {}
         self.quality_counts: dict[tuple[date, str, str], dict[str, int]] = {}
         self.reason_counts: dict[tuple[date, str, str, str], int] = {}
+        self.outcome_log: dict[str, dict[str, Any]] = {}
+        self.blocklist: set[tuple[str, str]] = set()
         self.rollbacks = 0
 
     def rollback(self) -> None:
@@ -267,6 +273,32 @@ class FakeRegistryConn:
                         entry["unsupported_language"] += delta
                     elif "body_too_short" in q:
                         entry["body_too_short"] += delta
+                elif "FROM ctl.blocklist" in q:
+                    if len(params) == 2:
+                        hosts, url = params
+                        if ("url", str(url)) in conn.blocklist or any(
+                            ("host", str(h)) in conn.blocklist for h in hosts
+                        ):
+                            self._result = (1,)
+                        else:
+                            self._result = None
+                    else:
+                        (hosts,) = params
+                        if any(("host", str(h)) in conn.blocklist for h in hosts):
+                            self._result = (1,)
+                        else:
+                            self._result = None
+                elif "INSERT INTO ops.outcome_log" in q:
+                    outcome_key = str(params[0])
+                    conn.outcome_log.setdefault(
+                        outcome_key,
+                        {
+                            "outcome_key": outcome_key,
+                            "outcome_kind": params[4],
+                            "reason_code": params[5],
+                            "quarantine_pointer": params[13],
+                        },
+                    )
                 elif "INSERT INTO ops.reason_counts" in q:
                     target_day, outcome_kind, reason_code, source_id, delta = params
                     rkey = (target_day, outcome_kind, reason_code, source_id)
@@ -322,6 +354,7 @@ def _sample_feed_message(**overrides: Any) -> ProcessMessage:
 
 @pytest.mark.parametrize("bad_title", [None, "", "   ", "\n\t  "])
 def test_missing_or_blank_title_is_invalid_and_not_staged(bad_title: str | None) -> None:
+    conn = FakeRegistryConn()
     embedder = StubEmbedder()
     s3 = RecordingS3()
     processor = Phase1Processor(
@@ -333,14 +366,23 @@ def test_missing_or_blank_title_is_invalid_and_not_staged(bad_title: str | None)
 
     msg = _sample_feed_message(title=bad_title)
     result = processor.process_feed_item(
-        cast(Any, NeverTouchedConn()),
+        cast(Any, conn),
         s3,
         msg,
         now=datetime(2026, 11, 29, 15, 0, 0, tzinfo=UTC),
     )
 
-    assert result == Phase1Result(status="invalid", reason=InvalidReason.MISSING_TITLE)
+    assert isinstance(result, Phase1Result)
+    assert result.status == "invalid"
+    assert result.reason == InvalidReason.MISSING_TITLE
+    assert result.quarantine_key is not None
+    assert result.outcome_key is not None
+    assert conn.registry == {}
+    assert conn.aliases == {}
+    assert conn.staged_log == {}
+    assert len(conn.outcome_log) == 1
     assert s3.objects == {}
+    assert len(s3.quarantine_objects) == 1
     assert embedder.embedded_passages == []
 
 
@@ -355,6 +397,7 @@ def test_missing_or_blank_title_is_invalid_and_not_staged(bad_title: str | None)
     ],
 )
 def test_invalid_url_is_invalid_and_not_staged(bad_url: str) -> None:
+    conn = FakeRegistryConn()
     embedder = StubEmbedder()
     s3 = RecordingS3()
     processor = Phase1Processor(
@@ -366,14 +409,23 @@ def test_invalid_url_is_invalid_and_not_staged(bad_url: str) -> None:
 
     msg = _sample_feed_message(raw_url=bad_url)
     result = processor.process_feed_item(
-        cast(Any, NeverTouchedConn()),
+        cast(Any, conn),
         s3,
         msg,
         now=datetime(2026, 11, 29, 15, 0, 0, tzinfo=UTC),
     )
 
-    assert result == Phase1Result(status="invalid", reason=InvalidReason.INVALID_URL)
+    assert isinstance(result, Phase1Result)
+    assert result.status == "invalid"
+    assert result.reason == InvalidReason.INVALID_URL
+    assert result.quarantine_key is not None
+    assert result.outcome_key is not None
+    assert conn.registry == {}
+    assert conn.aliases == {}
+    assert conn.staged_log == {}
+    assert len(conn.outcome_log) == 1
     assert s3.objects == {}
+    assert len(s3.quarantine_objects) == 1
     assert embedder.embedded_passages == []
 
 

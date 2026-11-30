@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -59,6 +59,8 @@ class _InMemoryFetcherDB:
         self.hosts: dict[str, dict[str, Any]] = {}
         self.blocklist: dict[tuple[str, str], str | None] = {}
         self.registry: dict[str, dict[str, Any]] = {}
+        self.reason_counts: dict[tuple[date, str, str, str], int] = {}
+        self.outcome_log: dict[str, dict[str, Any]] = {}
 
     def transaction(self) -> _InMemoryFetcherDB:
         return self
@@ -129,6 +131,25 @@ class _InMemoryFetcherCursor:
                     if ("host", str(h)) in self._db.blocklist:
                         self._one = (1,)
                         return
+            return
+
+        if sql_norm.startswith("INSERT INTO OPS.REASON_COUNTS"):
+            target_day, outcome_kind, reason_code, source_id, delta = params
+            rkey = (target_day, outcome_kind, reason_code, source_id)
+            self._db.reason_counts[rkey] = self._db.reason_counts.get(rkey, 0) + delta
+            return
+
+        if sql_norm.startswith("INSERT INTO OPS.OUTCOME_LOG"):
+            outcome_key = str(params[0])
+            self._db.outcome_log.setdefault(
+                outcome_key,
+                {
+                    "outcome_key": outcome_key,
+                    "outcome_kind": params[4],
+                    "reason_code": params[5],
+                    "stage": params[6],
+                },
+            )
             return
 
         if sql_norm.startswith("UPDATE CTL.ARTICLE_REGISTRY SET PHASE2_STATE = 'SKIPPED'"):

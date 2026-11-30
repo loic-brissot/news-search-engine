@@ -33,6 +33,7 @@ from nse.politeness.state import ensure_connection_idle
 from nse.seeds import SeedConfig, load_seed_config
 from nse.staging.keys import coerce_utc_datetime
 from nse.urls.normalize import InvalidUrlError, normalize_url
+from nse.validation.routing import route_filtered_outcome
 from nse.workers.feed_poller import build_bronze_key, build_bronze_pointer
 
 logger = logging.getLogger(__name__)
@@ -234,6 +235,30 @@ class ArticleFetcher:
         except KeyError:
             return None
 
+    def _record_filtered_drop(
+        self,
+        conn: psycopg.Connection[Any],
+        *,
+        message: ArticleFetchMessage,
+        reason: FilteredReason,
+        host: str,
+        occurred_at: datetime,
+        detail: str | None = None,
+    ) -> None:
+        route_filtered_outcome(
+            conn,
+            source_id=message.source_id,
+            reason=reason,
+            stage="fetch",
+            ingest_path="live",
+            occurred_at=occurred_at,
+            host=host,
+            raw_url=message.raw_url,
+            article_id=message.article_id,
+            emitted_key=message.emitted_key,
+            detail=detail,
+        )
+
     def _defer_or_drop_budget(
         self,
         conn: psycopg.Connection[Any],
@@ -249,6 +274,14 @@ class ArticleFetcher:
     ) -> FetchResult:
         """Defer message with `DelaySeconds = min(wait, 900)`, or drop at 13th deferral."""
         if message.deferral_count >= MAX_DEFERRALS:
+            self._record_filtered_drop(
+                conn,
+                message=message,
+                reason=FilteredReason.HOST_BUDGET_EXCEEDED,
+                host=target_host,
+                occurred_at=now,
+                detail=f"Exceeded max deferrals ({MAX_DEFERRALS})",
+            )
             sqs_client.delete_message(
                 QueueUrl=fetch_queue_url,
                 ReceiptHandle=receipt_handle,
@@ -354,6 +387,14 @@ class ArticleFetcher:
 
         # Gate 1: Blocklist (pure DB check, 0 HTTP)
         if is_blocked(conn, normalized_raw_url, publisher_hosts=blocklist_hosts or None):
+            self._record_filtered_drop(
+                conn,
+                message=message,
+                reason=FilteredReason.BLOCKED,
+                host=target_host,
+                occurred_at=ref_now,
+                detail="Blocked by ctl.blocklist",
+            )
             sqs_client.delete_message(
                 QueueUrl=fetch_queue_url,
                 ReceiptHandle=receipt_handle,
@@ -371,6 +412,14 @@ class ArticleFetcher:
         # Gate 2: DB host_state fast-path (no HTTP on known opt-out or open breaker)
         host_state = self._politeness.load_host_state(conn, target_host)
         if host_state is not None and host_state.tdm_reserved:
+            self._record_filtered_drop(
+                conn,
+                message=message,
+                reason=FilteredReason.TDM_OPT_OUT,
+                host=target_host,
+                occurred_at=ref_now,
+                detail="TDM opt-out cached in ctl.host_state",
+            )
             sqs_client.delete_message(
                 QueueUrl=fetch_queue_url,
                 ReceiptHandle=receipt_handle,
@@ -410,6 +459,14 @@ class ArticleFetcher:
             publisher_hosts=publisher_hosts,
             now=ref_now,
         ):
+            self._record_filtered_drop(
+                conn,
+                message=message,
+                reason=FilteredReason.TDM_OPT_OUT,
+                host=target_host,
+                occurred_at=ref_now,
+                detail="TDM opt-out reserved for host",
+            )
             sqs_client.delete_message(
                 QueueUrl=fetch_queue_url,
                 ReceiptHandle=receipt_handle,
@@ -427,6 +484,14 @@ class ArticleFetcher:
         # Gate 4: robots.txt (24h cached in ctl.host_state; sets crawl_delay_s)
         robots_res = self._politeness.check_robots(conn, normalized_raw_url, now=ref_now)
         if not robots_res.allowed:
+            self._record_filtered_drop(
+                conn,
+                message=message,
+                reason=FilteredReason.ROBOTS_DISALLOWED,
+                host=target_host,
+                occurred_at=ref_now,
+                detail=robots_res.error or "Disallowed by robots.txt",
+            )
             sqs_client.delete_message(
                 QueueUrl=fetch_queue_url,
                 ReceiptHandle=receipt_handle,
@@ -509,6 +574,14 @@ class ArticleFetcher:
         ):
             if 200 <= status_code < 300:
                 self._politeness.record_success(conn, target_host, now=fetched_at)
+            self._record_filtered_drop(
+                conn,
+                message=message,
+                reason=FilteredReason.TDM_OPT_OUT,
+                host=target_host,
+                occurred_at=fetched_at,
+                detail="TDM-Reservation response header",
+            )
             sqs_client.delete_message(
                 QueueUrl=fetch_queue_url,
                 ReceiptHandle=receipt_handle,
@@ -609,6 +682,14 @@ class ArticleFetcher:
         # Re-check policy if redirected to a different host
         if final_host != target_host:
             if is_blocked(conn, final_url, publisher_hosts=publisher_hosts):
+                self._record_filtered_drop(
+                    conn,
+                    message=message,
+                    reason=FilteredReason.BLOCKED,
+                    host=final_host,
+                    occurred_at=fetched_at,
+                    detail="Redirect target blocked by ctl.blocklist",
+                )
                 sqs_client.delete_message(
                     QueueUrl=fetch_queue_url,
                     ReceiptHandle=receipt_handle,
@@ -631,6 +712,14 @@ class ArticleFetcher:
                 publisher_hosts=publisher_hosts,
                 now=fetched_at,
             ):
+                self._record_filtered_drop(
+                    conn,
+                    message=message,
+                    reason=FilteredReason.TDM_OPT_OUT,
+                    host=final_host,
+                    occurred_at=fetched_at,
+                    detail="Redirect target has TDM opt-out",
+                )
                 sqs_client.delete_message(
                     QueueUrl=fetch_queue_url,
                     ReceiptHandle=receipt_handle,
@@ -649,6 +738,14 @@ class ArticleFetcher:
 
             final_robots = self._politeness.check_robots(conn, final_url, now=fetched_at)
             if not final_robots.allowed:
+                self._record_filtered_drop(
+                    conn,
+                    message=message,
+                    reason=FilteredReason.ROBOTS_DISALLOWED,
+                    host=final_host,
+                    occurred_at=fetched_at,
+                    detail=final_robots.error or "Redirect target disallowed by robots.txt",
+                )
                 sqs_client.delete_message(
                     QueueUrl=fetch_queue_url,
                     ReceiptHandle=receipt_handle,

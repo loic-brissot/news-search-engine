@@ -163,6 +163,9 @@ class _InMemoryOutboxConn:
                 self._one = None
                 self._all = []
 
+                if "FROM ctl.blocklist" in q:
+                    return
+
                 if "FROM ctl.url_aliases AS a JOIN ctl.article_registry AS r" in q:
                     hashes = params[0]
                     for h in hashes:
