@@ -716,6 +716,189 @@ def needs_new_version(
     )
 
 
+def merge_loser_snapshot_onto_survivor(
+    survivor_snapshot: StagedArticleUpsert | None,
+    loser_snapshot: StagedArticleUpsert | None,
+    *,
+    survivor_article_id: str,
+    survivor_published_day: date,
+    survivor_first_seen_at: datetime,
+    survivor_raw_url: str,
+    survivor_source_id: str,
+    repointed_aliases: Sequence[UrlAliasInput] = (),
+    reference_time: datetime | None = None,
+    future_tolerance: timedelta = FUTURE_DATE_TOLERANCE,
+    max_summary_chars: int = MAX_SUMMARY_CHARS,
+) -> StagedArticleUpsert | None:
+    """Fold a superseded loser's snapshot fields and aliases onto the survivor per §4.3 (D7).
+
+    Keeps the survivor's immutable `article_id`, `published_day`, `first_seen_at`, and `raw_url`
+    frozen while preserving any RSS summary, earlier metadata, body, and aliases from the loser.
+    """
+    first_seen_utc = coerce_utc_datetime(
+        survivor_first_seen_at,
+        field_name="survivor_first_seen_at",
+    )
+    norm_survivor_raw = normalize_url(survivor_raw_url)
+
+    if loser_snapshot is None:
+        if survivor_snapshot is None:
+            return None
+        if not repointed_aliases:
+            return survivor_snapshot
+        merged_aliases = list(merge_aliases(survivor_snapshot.aliases, repointed_aliases))
+        return survivor_snapshot.model_copy(update={"aliases": merged_aliases})
+
+    if survivor_snapshot is None:
+        ref_utc = (
+            coerce_utc_datetime(reference_time, field_name="reference_time")
+            if reference_time is not None
+            else loser_snapshot.staged_at.astimezone(UTC)
+        )
+        merged_published_at, merged_published_at_source = resolve_published_at(
+            [
+                (loser_snapshot.published_at, loser_snapshot.published_at_source),
+                (first_seen_utc, "first_seen"),
+            ],
+            reference_time=ref_utc,
+            first_seen_at=first_seen_utc,
+            future_tolerance=future_tolerance,
+        )
+        merged_canonical_url = _try_normalize_http_url(loser_snapshot.canonical_url)
+        merged_aliases = list(merge_aliases(loser_snapshot.aliases, repointed_aliases))
+        return loser_snapshot.model_copy(
+            update={
+                "article_id": survivor_article_id,
+                "published_day": survivor_published_day,
+                "first_seen_at": first_seen_utc,
+                "raw_url": norm_survivor_raw,
+                "source_id": survivor_source_id,
+                "canonical_url": merged_canonical_url,
+                "url_host": extract_url_host(merged_canonical_url or norm_survivor_raw),
+                "published_at": merged_published_at,
+                "published_at_source": merged_published_at_source,
+                "aliases": merged_aliases,
+            }
+        )
+
+    ref_utc = (
+        coerce_utc_datetime(reference_time, field_name="reference_time")
+        if reference_time is not None
+        else max(
+            survivor_snapshot.staged_at.astimezone(UTC),
+            loser_snapshot.staged_at.astimezone(UTC),
+        )
+    )
+
+    merged_title = (
+        merge_title(survivor_snapshot.title, loser_snapshot.title) or survivor_snapshot.title
+    )
+
+    clean_s_sum = truncate_summary(survivor_snapshot.summary, max_chars=max_summary_chars)
+    clean_l_sum = truncate_summary(loser_snapshot.summary, max_chars=max_summary_chars)
+    s_src: SummarySource = survivor_snapshot.summary_source if clean_s_sum is not None else "none"
+    l_src: SummarySource = loser_snapshot.summary_source if clean_l_sum is not None else "none"
+    s_rank = SUMMARY_SOURCE_PRECEDENCE[s_src] if clean_s_sum is not None else 0
+    l_rank = SUMMARY_SOURCE_PRECEDENCE[l_src] if clean_l_sum is not None else 0
+    if l_rank > s_rank:
+        merged_summary, merged_summary_source = clean_l_sum, l_src
+    else:
+        merged_summary, merged_summary_source = clean_s_sum, s_src
+
+    merged_published_at, merged_published_at_source = resolve_published_at(
+        [
+            (survivor_snapshot.published_at, survivor_snapshot.published_at_source),
+            (loser_snapshot.published_at, loser_snapshot.published_at_source),
+            (first_seen_utc, "first_seen"),
+        ],
+        reference_time=ref_utc,
+        first_seen_at=first_seen_utc,
+        future_tolerance=future_tolerance,
+    )
+    merged_updated_at = merge_updated_at(
+        survivor_snapshot.updated_at,
+        loser_snapshot.updated_at,
+        reference_time=ref_utc,
+        future_tolerance=future_tolerance,
+    )
+    merged_canonical_url = _try_normalize_http_url(
+        survivor_snapshot.canonical_url
+    ) or _try_normalize_http_url(loser_snapshot.canonical_url)
+    merged_tdm_reserved = survivor_snapshot.tdm_reserved or loser_snapshot.tdm_reserved
+    merged_body, merged_content_hash = merge_body_and_hash(
+        loser_snapshot.body_text,
+        loser_snapshot.content_hash,
+        survivor_snapshot.body_text,
+        survivor_snapshot.content_hash,
+        tdm_reserved=merged_tdm_reserved,
+    )
+    highest_quality: ContentQuality = max(
+        survivor_snapshot.content_quality,
+        loser_snapshot.content_quality,
+    )
+    merged_quality = merge_content_quality(
+        highest_quality,
+        has_body=merged_body is not None,
+        has_summary=merged_summary is not None,
+        tdm_reserved=merged_tdm_reserved,
+    )
+    merged_lang, merged_lang_conf, merged_lang_src = merge_language(
+        survivor_snapshot.lang,
+        survivor_snapshot.lang_confidence,
+        survivor_snapshot.lang_source,
+        loser_snapshot.lang,
+        loser_snapshot.lang_confidence,
+        loser_snapshot.lang_source,
+        prefer_incoming_on_tie=False,
+    )
+    merged_feed_guid = merge_feed_guid(survivor_snapshot.feed_guid, loser_snapshot.feed_guid)
+    merged_categories = list(
+        merge_categories(
+            survivor_snapshot.categories,
+            loser_snapshot.categories,
+            incoming_is_feed=False,
+        )
+    )
+    merged_feed_bronze = survivor_snapshot.feed_bronze_pointer or loser_snapshot.feed_bronze_pointer
+    merged_fetched_at = survivor_snapshot.fetched_at or loser_snapshot.fetched_at
+    merged_aliases = list(
+        merge_aliases(
+            survivor_snapshot.aliases,
+            (*loser_snapshot.aliases, *repointed_aliases),
+        )
+    )
+
+    return survivor_snapshot.model_copy(
+        update={
+            "article_id": survivor_article_id,
+            "published_day": survivor_published_day,
+            "first_seen_at": first_seen_utc,
+            "raw_url": norm_survivor_raw,
+            "source_id": survivor_source_id,
+            "canonical_url": merged_canonical_url,
+            "url_host": extract_url_host(merged_canonical_url or norm_survivor_raw),
+            "title": merged_title,
+            "summary": merged_summary,
+            "summary_source": merged_summary_source,
+            "published_at": merged_published_at,
+            "published_at_source": merged_published_at_source,
+            "updated_at": merged_updated_at,
+            "fetched_at": merged_fetched_at,
+            "tdm_reserved": merged_tdm_reserved,
+            "body_text": merged_body,
+            "content_hash": merged_content_hash,
+            "content_quality": merged_quality,
+            "lang": merged_lang,
+            "lang_confidence": merged_lang_conf,
+            "lang_source": merged_lang_src,
+            "feed_guid": merged_feed_guid,
+            "categories": merged_categories,
+            "feed_bronze_pointer": merged_feed_bronze,
+            "aliases": merged_aliases,
+        }
+    )
+
+
 def build_merged_snapshot(
     merged: MergedArticleFields,
     *,

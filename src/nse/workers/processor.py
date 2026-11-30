@@ -9,7 +9,7 @@ import signal
 import sys
 import threading
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from types import FrameType
 from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit
@@ -57,8 +57,10 @@ from nse.staging.merge import (
     build_merged_snapshot,
     clean_optional_text,
     merge_article_fields,
+    merge_loser_snapshot_onto_survivor,
     needs_new_version,
     resolve_published_at,
+    should_recompute_embedding,
     truncate_summary,
 )
 from nse.staging.phase2_outbox import (
@@ -70,7 +72,12 @@ from nse.staging.phase2_outbox import (
 )
 from nse.urls.identity import (
     ArticleIdentity,
+    CollisionResolution,
+    RegistryArticleRecord,
+    merge_colliding_articles,
     register_url_alias,
+    repoint_url_alias,
+    resolve_live_article_id,
     resolve_or_create_article_identity,
 )
 from nse.urls.normalize import InvalidUrlError, extract_url_host, normalize_url, url_sha256
@@ -342,7 +349,13 @@ def _resolve_phase2_target(
             raise KeyError(f"Cannot resolve article_id for article_page url={message.raw_url!r}")
 
         current_id = candidate_id
+        visited: set[str] = set()
         for _ in range(_MAX_SUPERSEDED_HOPS):
+            if current_id in visited:
+                raise RuntimeError(
+                    f"Cycle detected in superseded_by chain starting from {candidate_id!r}"
+                )
+            visited.add(current_id)
             cur.execute(
                 """
                 SELECT
@@ -378,6 +391,31 @@ def _resolve_phase2_target(
 
     raise RuntimeError(
         f"Exceeded {_MAX_SUPERSEDED_HOPS} superseded_by hops starting from {candidate_id!r}"
+    )
+
+
+def _load_registry_identity(
+    conn: psycopg.Connection[Any],
+    article_id: str,
+) -> tuple[date, datetime, str, str]:
+    """Load `(published_day, first_seen_at, source_id, raw_url)` for `article_id`."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT published_day, first_seen_at, source_id, raw_url
+            FROM ctl.article_registry
+            WHERE article_id = %s;
+            """,
+            (article_id,),
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise KeyError(f"Article not found in ctl.article_registry: {article_id!r}")
+    return (
+        row[0],
+        row[1].astimezone(UTC),
+        str(row[2]),
+        str(row[3]),
     )
 
 
@@ -419,6 +457,97 @@ def _load_existing_upsert_snapshot(
     if isinstance(loaded, StagedArticleDelete):
         return None, True
     return loaded, False
+
+
+def _dedupe_alias_inputs(aliases: list[UrlAliasInput]) -> list[UrlAliasInput]:
+    seen_hashes: set[str] = set()
+    deduped: list[UrlAliasInput] = []
+    for alias in aliases:
+        if alias.alias_hash in seen_hashes:
+            continue
+        seen_hashes.add(alias.alias_hash)
+        deduped.append(alias)
+    return deduped
+
+
+def _register_phase2_aliases_and_resolve_collisions(
+    conn: psycopg.Connection[Any],
+    *,
+    article_id: str,
+    raw_url: str,
+    final_url: str | None,
+    canonical_url: str | None,
+    now: datetime,
+) -> tuple[str, list[UrlAliasInput], list[CollisionResolution]]:
+    """Register `final_url` (`redirect`) and `canonical_url` (`canonical`) for `article_id`.
+
+    When an alias already belongs to a different live `article_id`, atomically resolves
+    the identity collision via `merge_colliding_articles` (D7 step 4) and returns the
+    winning `survivor_id`, collected `UrlAliasInput`s, and `CollisionResolution` list.
+    """
+    try:
+        raw_hash = url_sha256(normalize_url(raw_url))
+    except InvalidUrlError:
+        raw_hash = ""
+
+    active_id = article_id
+    registered: list[UrlAliasInput] = []
+    resolutions: list[CollisionResolution] = []
+    seen_hashes: set[str] = {raw_hash} if raw_hash else set()
+
+    candidates: list[tuple[str | None, Literal["redirect", "canonical"]]] = [
+        (final_url, "redirect"),
+        (canonical_url, "canonical"),
+    ]
+    for candidate_url, kind in candidates:
+        cleaned = clean_optional_text(candidate_url)
+        if cleaned is None:
+            continue
+        try:
+            normalized = normalize_url(cleaned)
+        except InvalidUrlError:
+            continue
+        alias_hash = url_sha256(normalized)
+        if alias_hash in seen_hashes:
+            continue
+        seen_hashes.add(alias_hash)
+
+        alias_rec = register_url_alias(conn, active_id, normalized, kind)
+        if alias_rec.article_id == active_id:
+            registered.append(
+                UrlAliasInput(
+                    url=alias_rec.url,
+                    alias_hash=alias_rec.alias_hash,
+                    kind=alias_rec.kind,
+                )
+            )
+            continue
+
+        other_live_id = resolve_live_article_id(conn, alias_rec.article_id)
+        if other_live_id == active_id:
+            repoint_url_alias(conn, alias_hash=alias_rec.alias_hash, survivor_id=active_id)
+            registered.append(
+                UrlAliasInput(
+                    url=alias_rec.url,
+                    alias_hash=alias_rec.alias_hash,
+                    kind=alias_rec.kind,
+                )
+            )
+            continue
+
+        resolution = merge_colliding_articles(conn, active_id, other_live_id, now=now)
+        resolutions.append(resolution)
+        active_id = resolution.survivor_id
+        registered.extend(resolution.repointed_aliases)
+        registered.append(
+            UrlAliasInput(
+                url=alias_rec.url,
+                alias_hash=alias_rec.alias_hash,
+                kind=alias_rec.kind,
+            )
+        )
+
+    return active_id, _dedupe_alias_inputs(registered), resolutions
 
 
 def _register_phase2_aliases(
@@ -464,6 +593,51 @@ def _register_phase2_aliases(
                 )
             )
     return registered
+
+
+def _stage_collision_tombstones(
+    conn: psycopg.Connection[Any],
+    s3_client: S3PutObjectClient,
+    *,
+    staging_bucket: str,
+    resolutions: list[CollisionResolution],
+    survivor_id: str,
+    staged_at: datetime,
+    pipeline_version: str,
+) -> None:
+    """Stage `op='delete'` tombstones for every loser superseded in this collision."""
+    seen_losers: set[str] = set()
+    for resolution in resolutions:
+        loser = resolution.loser_record
+        if loser.article_id == survivor_id or loser.article_id in seen_losers:
+            continue
+        seen_losers.add(loser.article_id)
+
+        def _build_tombstone(
+            version: int,
+            *,
+            loser_rec: RegistryArticleRecord = loser,
+        ) -> StagedArticleDelete:
+            return StagedArticleDelete(
+                article_id=loser_rec.article_id,
+                version=version,
+                published_day=loser_rec.published_day,
+                staged_at=staged_at,
+                superseded_by=survivor_id,
+                reason="identity_collision",
+                pipeline_version=pipeline_version,
+            )
+
+        stage_snapshot(
+            conn,
+            s3_client,
+            bucket=staging_bucket,
+            article_id=loser.article_id,
+            path="live",
+            staged_at=staged_at,
+            build_snapshot=_build_tombstone,
+            set_phase2_pending=False,
+        )
 
 
 class Processor:
@@ -605,12 +779,28 @@ class Processor:
             if message.discovered_at is not None
             else staged_at
         )
-        identity = resolve_or_create_article_identity(
-            conn,
-            message.raw_url,
-            source_id=publisher.id,
-            first_seen_at=first_seen_at,
-        )
+        if message.article_id is not None and message.article_id.strip():
+            live_id = resolve_live_article_id(conn, message.article_id.strip())
+            pub_day, reg_first_seen, _, reg_raw_url = _load_registry_identity(conn, live_id)
+            norm_msg_url = normalize_url(message.raw_url)
+            msg_alias_hash = url_sha256(norm_msg_url)
+            register_url_alias(conn, live_id, norm_msg_url, "raw")
+            identity = ArticleIdentity(
+                article_id=live_id,
+                published_day=pub_day,
+                first_seen_at=reg_first_seen,
+                normalized_url=reg_raw_url,
+                alias_hash=msg_alias_hash,
+                is_new=False,
+                superseded_by=None,
+            )
+        else:
+            identity = resolve_or_create_article_identity(
+                conn,
+                message.raw_url,
+                source_id=publisher.id,
+                first_seen_at=first_seen_at,
+            )
 
         updated_at = (
             coerce_utc_datetime(message.updated_at, field_name="updated_at")
@@ -1003,14 +1193,112 @@ class Processor:
                 reason=filtered_reason,
             )
 
-        # 5. Register final_url (redirect) and rel=canonical (canonical) as aliases of article_id.
-        new_aliases = _register_phase2_aliases(
+        # 5. Register final_url (redirect) and rel=canonical (canonical) as aliases of article_id,
+        # resolving any identity collisions via earliest first_seen_at (tie-break smaller ID).
+        survivor_id, new_aliases, resolutions = _register_phase2_aliases_and_resolve_collisions(
             conn,
             article_id=target.article_id,
             raw_url=target.raw_url,
             final_url=message.final_url,
             canonical_url=extraction.canonical_url,
+            now=staged_at,
         )
+
+        original_survivor_snapshot: StagedArticleUpsert | None = existing_snapshot
+        base_survivor_snapshot: StagedArticleUpsert | None = existing_snapshot
+        survivor_published_day: date | None = (
+            existing_snapshot.published_day if existing_snapshot is not None else None
+        )
+        survivor_first_seen_at: datetime | None = (
+            existing_snapshot.first_seen_at if existing_snapshot is not None else None
+        )
+        survivor_raw_url: str = (
+            existing_snapshot.raw_url if existing_snapshot is not None else target.raw_url
+        )
+        survivor_source_id: str = (
+            existing_snapshot.source_id if existing_snapshot is not None else publisher.id
+        )
+
+        if resolutions:
+            survivor_record = resolutions[-1].survivor_record
+            survivor_published_day = survivor_record.published_day
+            survivor_first_seen_at = survivor_record.first_seen_at
+            survivor_raw_url = survivor_record.raw_url
+            survivor_source_id = survivor_record.source_id
+
+            if survivor_id != target.article_id:
+                original_survivor_snapshot, survivor_is_tombstone = _load_existing_upsert_snapshot(
+                    s3_client,
+                    self.staging_bucket,
+                    survivor_record.last_staged_key,
+                )
+                if survivor_is_tombstone:
+                    _stage_collision_tombstones(
+                        conn,
+                        s3_client,
+                        staging_bucket=self.staging_bucket,
+                        resolutions=resolutions,
+                        survivor_id=survivor_id,
+                        staged_at=staged_at,
+                        pipeline_version=self.pipeline_version,
+                    )
+                    _mark_phase2_skipped(conn, survivor_id, now=staged_at)
+                    return ProcessResult(
+                        status="filtered",
+                        article_id=survivor_id,
+                        reason=FilteredReason.BLOCKED,
+                    )
+
+            base_survivor_snapshot = original_survivor_snapshot
+            for resolution in resolutions:
+                if resolution.loser_id == target.article_id:
+                    loser_snap = existing_snapshot
+                else:
+                    loser_snap, _ = _load_existing_upsert_snapshot(
+                        s3_client,
+                        self.staging_bucket,
+                        resolution.loser_record.last_staged_key,
+                    )
+                base_survivor_snapshot = merge_loser_snapshot_onto_survivor(
+                    base_survivor_snapshot,
+                    loser_snap,
+                    survivor_article_id=survivor_id,
+                    survivor_published_day=survivor_published_day,
+                    survivor_first_seen_at=survivor_first_seen_at,
+                    survivor_raw_url=survivor_raw_url,
+                    survivor_source_id=survivor_source_id,
+                    repointed_aliases=resolution.repointed_aliases,
+                    reference_time=staged_at,
+                )
+
+            if base_survivor_snapshot is not None:
+                survivor_raw_url = base_survivor_snapshot.raw_url
+                survivor_source_id = base_survivor_snapshot.source_id
+                survivor_published_day = base_survivor_snapshot.published_day
+                survivor_first_seen_at = base_survivor_snapshot.first_seen_at
+
+        if base_survivor_snapshot is None:
+            if survivor_published_day is None or survivor_first_seen_at is None:
+                (
+                    survivor_published_day,
+                    survivor_first_seen_at,
+                    survivor_source_id,
+                    survivor_raw_url,
+                ) = _load_registry_identity(conn, survivor_id)
+            try:
+                norm_survivor_raw = normalize_url(survivor_raw_url)
+                new_aliases = _dedupe_alias_inputs(
+                    [
+                        UrlAliasInput(
+                            url=norm_survivor_raw,
+                            alias_hash=url_sha256(norm_survivor_raw),
+                            kind="raw",
+                        ),
+                        *new_aliases,
+                    ]
+                )
+            except InvalidUrlError:
+                pass
 
         # 6. Merge incoming Phase 2 fields onto last `written` snapshot (§4.3).
         incoming_summary = truncate_summary(extraction.meta_description)
@@ -1019,12 +1307,16 @@ class Processor:
         )
         incoming = IncomingArticleFields(
             source_kind="html",
-            ingest_path=existing_snapshot.ingest_path if existing_snapshot is not None else "live",
-            source_id=publisher.id,
-            raw_url=existing_snapshot.raw_url if existing_snapshot is not None else target.raw_url,
+            ingest_path=(
+                base_survivor_snapshot.ingest_path if base_survivor_snapshot is not None else "live"
+            ),
+            source_id=survivor_source_id,
+            raw_url=survivor_raw_url,
             bronze_pointer=message.bronze_pointer,
             staged_at=staged_at,
-            article_id=target.article_id,
+            article_id=survivor_id,
+            published_day=survivor_published_day,
+            first_seen_at=survivor_first_seen_at,
             fetched_at=fetched_at,
             final_url=message.final_url,
             canonical_url=extraction.canonical_url,
@@ -1045,10 +1337,18 @@ class Processor:
             pipeline_version=self.pipeline_version,
         )
         merged = merge_article_fields(
-            existing_snapshot,
+            base_survivor_snapshot,
             incoming,
             embedding_model=self.embedder.embedding_model,
             reference_time=staged_at,
+        )
+        _, needs_reembed = should_recompute_embedding(
+            original_survivor_snapshot,
+            title=merged.title,
+            summary=merged.summary,
+            summary_source=merged.summary_source,
+            body_text=merged.body_text,
+            embedding_model=self.embedder.embedding_model,
         )
 
         # 7. Handle body_too_short (< 200 chars): count filtered, never quarantine, keep <= 2.
@@ -1069,14 +1369,29 @@ class Processor:
                 day=staged_at.date(),
             )
 
+            if resolutions:
+                _stage_collision_tombstones(
+                    conn,
+                    s3_client,
+                    staging_bucket=self.staging_bucket,
+                    resolutions=resolutions,
+                    survivor_id=survivor_id,
+                    staged_at=staged_at,
+                    pipeline_version=self.pipeline_version,
+                )
+
             staged_short_version: int | None = None
             staged_short_key: str | None = None
             built_short: StagedArticleUpsert | None = None
-            if existing_snapshot is not None and needs_new_version(existing_snapshot, merged):
+            if (
+                original_survivor_snapshot is None
+                or bool(resolutions)
+                or needs_new_version(original_survivor_snapshot, merged)
+            ):
                 short_embedding = (
                     self.embedder.embed_passage(merged.passage_text)
-                    if merged.needs_reembed
-                    else list(existing_snapshot.embedding)
+                    if (original_survivor_snapshot is None or needs_reembed)
+                    else list(original_survivor_snapshot.embedding)
                 )
 
                 def _build_short(version: int) -> StagedArticleUpsert:
@@ -1092,12 +1407,12 @@ class Processor:
                     conn,
                     s3_client,
                     bucket=self.staging_bucket,
-                    article_id=target.article_id,
+                    article_id=survivor_id,
                     path=merged.ingest_path,
                     staged_at=staged_at,
                     build_snapshot=_build_short,
                     set_phase2_pending=False,
-                    source_id=publisher.id,
+                    source_id=survivor_source_id,
                     raw_url=merged.raw_url,
                 )
                 staged_short_version = staged_short.version
@@ -1105,14 +1420,14 @@ class Processor:
 
             complete_phase2_fetch(
                 conn,
-                target.article_id,
+                survivor_id,
                 body_content_hash=None,
                 is_recheck=message.recheck,
                 now=staged_at,
             )
             return ProcessResult(
                 status="filtered",
-                article_id=target.article_id,
+                article_id=survivor_id,
                 version=staged_short_version,
                 staging_key=staged_short_key,
                 reason=short_reason,
@@ -1121,43 +1436,59 @@ class Processor:
 
         # 8. Body content_hash deduplication & no-op check (AC #5).
         if (
-            extraction.content_hash is not None
+            not resolutions
+            and extraction.content_hash is not None
             and should_skip_unchanged_body(
                 conn,
-                target.article_id,
+                survivor_id,
                 extraction.content_hash,
                 is_recheck=message.recheck,
                 now=staged_at,
             )
-            and not needs_new_version(existing_snapshot, merged)
+            and not needs_new_version(original_survivor_snapshot, merged)
         ):
             return ProcessResult(
                 status="skipped_unchanged",
-                article_id=target.article_id,
+                article_id=survivor_id,
                 version=None,
                 staging_key=target.last_staged_key,
             )
 
-        if existing_snapshot is not None and not needs_new_version(existing_snapshot, merged):
+        if (
+            not resolutions
+            and original_survivor_snapshot is not None
+            and not needs_new_version(original_survivor_snapshot, merged)
+        ):
             complete_phase2_fetch(
                 conn,
-                target.article_id,
+                survivor_id,
                 body_content_hash=merged.content_hash,
                 is_recheck=message.recheck,
                 now=staged_at,
             )
             return ProcessResult(
                 status="skipped_unchanged",
-                article_id=target.article_id,
+                article_id=survivor_id,
                 version=None,
                 staging_key=target.last_staged_key,
             )
 
-        # 9. Recompute embedding only when input changed (D14), stage version = prev + 1.
+        # 9. Stage any collision tombstones, recompute embedding if needed, stage survivor upsert.
+        if resolutions:
+            _stage_collision_tombstones(
+                conn,
+                s3_client,
+                staging_bucket=self.staging_bucket,
+                resolutions=resolutions,
+                survivor_id=survivor_id,
+                staged_at=staged_at,
+                pipeline_version=self.pipeline_version,
+            )
+
         embedding = (
             self.embedder.embed_passage(merged.passage_text)
-            if (existing_snapshot is None or merged.needs_reembed)
-            else list(existing_snapshot.embedding)
+            if (original_survivor_snapshot is None or needs_reembed)
+            else list(original_survivor_snapshot.embedding)
         )
 
         built_snapshot: StagedArticleUpsert | None = None
@@ -1175,12 +1506,12 @@ class Processor:
             conn,
             s3_client,
             bucket=self.staging_bucket,
-            article_id=target.article_id,
+            article_id=survivor_id,
             path=merged.ingest_path,
             staged_at=staged_at,
             build_snapshot=_build_phase2_snapshot,
             set_phase2_pending=False,
-            source_id=publisher.id,
+            source_id=survivor_source_id,
             raw_url=merged.raw_url,
         )
 
@@ -1193,7 +1524,7 @@ class Processor:
         )
         complete_phase2_fetch(
             conn,
-            target.article_id,
+            survivor_id,
             body_content_hash=merged.content_hash,
             is_recheck=message.recheck,
             now=staged_at,
@@ -1201,7 +1532,7 @@ class Processor:
 
         return ProcessResult(
             status="staged",
-            article_id=target.article_id,
+            article_id=survivor_id,
             version=staged.version,
             staging_key=staged.staging_key,
             reason=None,
