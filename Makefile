@@ -1,4 +1,4 @@
-.PHONY: setup export-model download-lid-model up down dev lint test test-contracts test-integration generate-schemas check tf-bootstrap tf-plan deploy tunnel smoke logs cost ui-credentials admin backfill destroy
+.PHONY: setup export-model download-lid-model up down dev lint test test-contracts test-integration test-ranking generate-schemas check tf-bootstrap tf-plan deploy tunnel smoke logs cost ui-credentials admin backfill destroy
 
 AWS_PROFILE_NAME := news-search-engine-mfa
 DAYS ?= 2
@@ -48,6 +48,9 @@ generate-schemas:
 
 test-integration:
 	uv run pytest tests/integration
+
+test-ranking:
+	uv run pytest tests/ranking --disable-socket -s
 
 check: lint test test-contracts
 

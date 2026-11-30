@@ -1,0 +1,663 @@
+articles:
+  # ---------------------------------------------------------------------------
+  # Topic 1: ECB interest rate cut (EN, FR, DE + wire duplicate in EN)
+  # ---------------------------------------------------------------------------
+  - id: en-ecb-1
+    url: https://www.bbc.com/news/business-ecb-rate-cut-2026
+    title: European Central Bank cuts benchmark interest rate by 25 basis points
+    summary: The ECB lowered its deposit rate to 2.75 percent as eurozone inflation cools toward target.
+    body: >-
+      The European Central Bank reduced its benchmark deposit rate by 25 basis points in Frankfurt
+      on Thursday, citing easing consumer price inflation across the eurozone and sluggish
+      industrial output.
+    source: bbc-news
+    lang: en
+    published_at: "2026-11-30T09:00:00Z"
+    content_hash: sha256:wire-ecb-rate-cut-en
+
+  - id: en-ecb-dup
+    url: https://news.sky.com/story/ecb-cuts-benchmark-interest-rate-wire
+    title: European Central Bank cuts benchmark interest rate by 25 basis points
+    summary: The ECB lowered its deposit rate to 2.75 percent as eurozone inflation cools toward target.
+    body: >-
+      The European Central Bank reduced its benchmark deposit rate by 25 basis points in Frankfurt
+      on Thursday, citing easing consumer price inflation across the eurozone and sluggish
+      industrial output.
+    source: sky-news
+    lang: en
+    published_at: "2026-11-30T08:45:00Z"
+    content_hash: sha256:wire-ecb-rate-cut-en
+
+  - id: en-ecb-2
+    url: https://www.ft.com/content/ecb-lagarde-monetary-policy-2026
+    title: Lagarde signals gradual monetary easing as eurozone growth softens
+    summary: ECB president Christine Lagarde stressed data-dependent rate decisions for early 2027.
+    body: >-
+      Speaking after the Governing Council meeting, Christine Lagarde said borrowing costs could
+      fall further if services inflation continues to moderate in Germany and France.
+    source: financial-times
+    lang: en
+    published_at: "2026-11-30T08:30:00Z"
+
+  - id: fr-ecb-1
+    url: https://www.lemonde.fr/economie/article/2026/11/30/bce-baisse-taux-directeurs.html
+    title: La BCE abaisse ses taux directeurs de 25 points de base face au ralentissement de l'inflation
+    summary: La Banque centrale européenne ramène son taux de dépôt à 2,75 % pour soutenir l'économie.
+    body: >-
+      Réuni à Francfort, le Conseil des gouverneurs de la Banque centrale européenne a décidé
+      d'abaisser le taux de dépôt de 25 points de base, soulignant le recul de l'inflation dans la
+      zone euro.
+    source: le-monde
+    lang: fr
+    published_at: "2026-11-30T09:15:00Z"
+
+  - id: de-ecb-1
+    url: https://www.faz.net/aktuell/wirtschaft/ezb-senkt-leitzins-2026.html
+    title: EZB senkt Leitzins um 25 Basispunkte bei sinkender Inflation
+    summary: Die Europäische Zentralbank reagiert auf die Konjunkturschwäche im Euroraum mit einer Zinssenkung.
+    body: >-
+      Die Europäische Zentralbank hat den Einlagensatz in Frankfurt um einen Viertelprozentpunkt
+      auf 2,75 Prozent gesenkt, nachdem die Teuerung im Euroraum weiter nachgelassen hat.
+    source: faz
+    lang: de
+    published_at: "2026-11-30T09:10:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 2: EU AI Act enforcement & foundation models (EN, FR, DE)
+  # ---------------------------------------------------------------------------
+  - id: en-ai-act-1
+    url: https://www.theguardian.com/technology/2026/11/29/eu-ai-act-foundation-model-rules
+    title: EU AI Act transparency rules take effect for general-purpose AI models
+    summary: Brussels regulators require model providers to publish training data summaries and safety evaluations.
+    body: >-
+      Technology companies deploying general-purpose artificial intelligence in Europe must now
+      comply with binding EU AI Act transparency obligations, copyright disclosures, and systemic
+      risk assessments overseen by the AI Office.
+    source: the-guardian
+    lang: en
+    published_at: "2026-11-29T18:00:00Z"
+
+  - id: en-ai-act-2
+    url: https://arstechnica.com/tech-policy/2026/11/eu-ai-office-audits-llm-providers/
+    title: European AI Office opens compliance audits for frontier language models
+    summary: Model developers face fines of up to 3 percent of global turnover for AI Act violations.
+    body: >-
+      The European AI Office has begun formal compliance reviews of major language model providers,
+      checking benchmark documentation, watermark standards, and red-teaming reports.
+    source: ars-technica
+    lang: en
+    published_at: "2026-11-29T14:00:00Z"
+
+  - id: fr-ai-act-1
+    url: https://www.lemonde.fr/pixels/article/2026/11/29/reglement-europeen-ia-transparence.html
+    title: "Règlement européen sur l'IA : les obligations de transparence entrent en vigueur"
+    summary: Les éditeurs de modèles d'intelligence artificielle doivent publier leurs jeux de données et tests de sécurité.
+    body: >-
+      L'AI Act européen impose désormais aux fournisseurs de modèles d'intelligence artificielle
+      générative de documenter l'origine de leurs données d'entraînement et les évaluations de
+      risques systémiques.
+    source: le-monde
+    lang: fr
+    published_at: "2026-11-29T17:30:00Z"
+
+  - id: de-ai-act-1
+    url: https://www.heise.de/news/eu-ai-act-transparenzpflichten-ki-modelle-2026.html
+    title: "EU AI Act: Neue Transparenzpflichten für KI-Modelle greifen"
+    summary: Anbieter großer Sprachmodelle müssen Trainingsdaten offenlegen und Sicherheitsprüfungen vorlegen.
+    body: >-
+      Mit dem Inkrafttreten zentraler Vorgaben des EU AI Act kontrolliert das europäische KI-Büro
+      künftig systematisch Urheberrechtsberichte und Risikoanalysen von Basismodellen.
+    source: heise-online
+    lang: de
+    published_at: "2026-11-29T17:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 3: Ariane 6 rocket launch from Kourou (EN, FR, DE + FR wire dup)
+  # ---------------------------------------------------------------------------
+  - id: fr-ariane-1
+    url: https://www.lemonde.fr/sciences/article/2026/11/28/ariane-6-lancement-reussi-kourou.html
+    title: Ariane 6 réussit la mise en orbite de deux satellites européens depuis Kourou
+    summary: Le lanceur lourd européen a décollé avec succès du Centre spatial guyanais.
+    body: >-
+      La fusée européenne Ariane 6 a placé en orbite deux satellites d'observation terrestre après
+      un décollage nominal depuis Kourou en Guyane française, confirmant la montée en cadence
+      du programme spatial européen.
+    source: le-monde
+    lang: fr
+    published_at: "2026-11-28T21:00:00Z"
+    content_hash: sha256:wire-ariane6-fr
+
+  - id: fr-ariane-dup
+    url: https://www.lefigaro.fr/sciences/ariane-6-decollage-reussi-kourou-depeche
+    title: Ariane 6 réussit la mise en orbite de deux satellites européens depuis Kourou
+    summary: Le lanceur lourd européen a décollé avec succès du Centre spatial guyanais.
+    body: >-
+      La fusée européenne Ariane 6 a placé en orbite deux satellites d'observation terrestre après
+      un décollage nominal depuis Kourou en Guyane française, confirmant la montée en cadence
+      du programme spatial européen.
+    source: le-figaro
+    lang: fr
+    published_at: "2026-11-28T20:50:00Z"
+    content_hash: sha256:wire-ariane6-fr
+
+  - id: en-ariane-1
+    url: https://www.euronews.com/next/2026/11/28/ariane-6-launches-european-satellites-kourou
+    title: Europe's Ariane 6 rocket successfully places twin observation satellites into orbit
+    summary: The heavy-lift launcher lifted off from French Guiana in a boost for European spaceflight.
+    body: >-
+      ESA confirmed that the Ariane 6 rocket completed its mission from Kourou, deploying two Earth
+      observation satellites into sun-synchronous orbit.
+    source: euronews-en
+    lang: en
+    published_at: "2026-11-28T21:15:00Z"
+
+  - id: de-ariane-1
+    url: https://www.spiegel.de/wissenschaft/weltall/ariane-6-rakete-start-kourou-2026.html
+    title: Europäische Trägerrakete Ariane 6 bringt zwei Satelliten ins All
+    summary: Der Start vom Weltraumbahnhof Kourou in Französisch-Guayana verlief ohne Zwischenfälle.
+    body: >-
+      Die europäische Schwerlastrakete Ariane 6 hat erfolgreich zwei Erdbeobachtungssatelliten in
+      ihre Umlaufbahn gebracht und stärkt damit den unabhängigen Zugang Europas zum Weltraum.
+    source: der-spiegel
+    lang: de
+    published_at: "2026-11-28T21:10:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 4: COP Climate Summit & carbon emissions pledge (EN, FR, DE)
+  # ---------------------------------------------------------------------------
+  - id: en-climate-1
+    url: https://www.theguardian.com/environment/2026/11/29/cop-climate-summit-methane-pledge
+    title: Nations agree binding methane reduction targets at climate summit
+    summary: Over 90 countries signed a pact to cut industrial methane emissions 40 percent by 2032.
+    body: >-
+      Delegates at the UN climate conference reached an agreement on satellite monitoring and
+      binding penalties for oil and gas methane leaks, alongside new clean-grid financing for
+      developing economies.
+    source: the-guardian
+    lang: en
+    published_at: "2026-11-29T16:00:00Z"
+
+  - id: fr-climate-1
+    url: https://www.liberation.fr/environnement/climat/sommet-climat-accord-methane-2026.html
+    title: "Sommet sur le climat : plus de 90 pays s'engagent à réduire les émissions de méthane"
+    summary: L'accord prévoit une baisse de 40 % des fuites industrielles de méthane d'ici 2032.
+    body: >-
+      Les négociateurs réunis au sommet climatique de l'ONU ont adopté un mécanisme contraignant de
+      surveillance satellitaire des émissions de méthane dans le secteur des hydrocarbures.
+    source: liberation
+    lang: fr
+    published_at: "2026-11-29T15:30:00Z"
+
+  - id: de-climate-1
+    url: https://www.tagesschau.de/ausland/klimagipfel-methan-abkommen-2026.html
+    title: Klimagipfel verabschiedet verbindliches Abkommen gegen Methanemissionen
+    summary: Über 90 Staaten verpflichten sich zu 40 Prozent weniger Methanausstoß bis 2032.
+    body: >-
+      Auf der UN-Klimakonferenz einigten sich die Teilnehmerstaaten auf strengere Kontrollen von
+      Methanlecks in der Gas- und Ölindustrie sowie neue Finanzhilfen für erneuerbare Stromnetze.
+    source: tagesschau
+    lang: de
+    published_at: "2026-11-29T15:45:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 5: Dresden semiconductor fab investment (EN, FR, DE)
+  # ---------------------------------------------------------------------------
+  - id: de-chips-1
+    url: https://www.handelsblatt.com/technik/halbleiterwerk-dresden-milliardeninvestition-2026.html
+    title: Neues Halbleiterwerk in Dresden startet mit Milliardeninvestition in die Produktion
+    summary: Die Chipfabrik soll europäische Autobauer und Industrie mit modernen Mikrochips versorgen.
+    body: >-
+      In Dresden beginnt die Fertigung moderner Leistungshalbleiter und Mikrocontroller für die
+      europäische Automobilindustrie. Bund und EU fördern den Standort im Rahmen des European
+      Chips Act.
+    source: handelsblatt
+    lang: de
+    published_at: "2026-11-30T08:00:00Z"
+
+  - id: en-chips-1
+    url: https://www.cnbc.com/2026/11/29/dresden-semiconductor-fab-european-chips-act.html
+    title: Dresden semiconductor plant begins wafer production under European Chips Act
+    summary: The new German microchip factory aims to cut Europe's reliance on Asian chipmakers.
+    body: >-
+      Backed by European Chips Act subsidies, the Dresden wafer fabrication facility has started
+      commercial runs of automotive microcontrollers and power semiconductors.
+    source: cnbc
+    lang: en
+    published_at: "2026-11-30T08:15:00Z"
+
+  - id: fr-chips-1
+    url: https://www.latribune.fr/technos-medias/usine-semi-conducteurs-dresde-chips-act-2026.html
+    title: L'usine de semi-conducteurs de Dresde démarre sa production pour l'industrie européenne
+    summary: Soutenu par le Chips Act européen, le site fournira des microcontrôleurs automobiles.
+    body: >-
+      La nouvelle usine allemande de plaquettes de silicium à Dresde lance la production en série
+      de puces électroniques destinées aux constructeurs automobiles européens.
+    source: la-tribune
+    lang: fr
+    published_at: "2026-11-30T08:10:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 6: Hospital ransomware cyberattack (EN, FR, DE)
+  # ---------------------------------------------------------------------------
+  - id: fr-cyber-1
+    url: https://www.franceinfo.fr/internet/securite-sur-internet/cyberattaque-hopitaux-rancongiciel.html
+    title: Plusieurs hôpitaux touchés par une cyberattaque par rançongiciel en Europe
+    summary: Les établissements affectés ont activé leurs plans de continuité et isolé leurs serveurs.
+    body: >-
+      Une vague d'attaques par rançongiciel a perturbé les systèmes informatiques de plusieurs
+      centres hospitaliers, obligeant les équipes médicales à reporter des opérations non urgentes.
+    source: franceinfo
+    lang: fr
+    published_at: "2026-11-30T06:00:00Z"
+
+  - id: en-cyber-1
+    url: https://www.bbc.com/news/technology-hospital-ransomware-attack-2026
+    title: Ransomware attack disrupts hospital IT networks across three countries
+    summary: Cybersecurity agencies are investigating a coordinated attack on healthcare systems.
+    body: >-
+      Hospital groups activated emergency offline protocols after a ransomware strain encrypted
+      patient scheduling servers, prompting Europol and national cyber defense teams to intervene.
+    source: bbc-news
+    lang: en
+    published_at: "2026-11-30T06:15:00Z"
+
+  - id: de-cyber-1
+    url: https://www.zeit.de/digital/datenschutz/2026-11/ransomware-angriff-krankenhaeuser-bsi
+    title: Ransomware-Angriff legt IT-Systeme mehrerer Kliniken lahm
+    summary: Das BSI warnt vor einer neuen Schadsoftware-Kampagne gegen Gesundheitseinrichtungen.
+    body: >-
+      Mehrere Krankenhäuser mussten nach einem Ransomware-Vorfall auf Papierdokumentation
+      umstellen. Das Bundesamt für Sicherheit in der Informationstechnik untersucht die Angriffe.
+    source: zeit-online
+    lang: de
+    published_at: "2026-11-30T06:30:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 7: UK offshore wind & grid storage (EN)
+  # ---------------------------------------------------------------------------
+  - id: en-wind-1
+    url: https://www.theguardian.com/business/2026/11/28/uk-north-sea-offshore-wind-auction
+    title: UK awards record North Sea offshore wind capacity in clean energy auction
+    summary: New Dogger Bank turbines and grid-scale batteries will power 6 million homes.
+    body: >-
+      Britain's latest renewable energy auction cleared 8 gigawatts of offshore wind projects in
+      the North Sea alongside long-duration battery storage facilities to stabilize the grid.
+    source: the-guardian
+    lang: en
+    published_at: "2026-11-28T14:00:00Z"
+
+  - id: en-wind-2
+    url: https://www.bbc.com/news/science-environment-north-sea-wind-turbines
+    title: North Sea offshore wind expansion accelerates UK clean power transition
+    summary: Energy developers commit to local turbine blade manufacturing in Hull and Scotland.
+    body: >-
+      Offshore wind developers announced fresh supply-chain investments on the Yorkshire coast
+      after securing strike prices below natural gas generation costs.
+    source: bbc-news
+    lang: en
+    published_at: "2026-11-28T13:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 8: Quantum computing error correction breakthrough (EN)
+  # ---------------------------------------------------------------------------
+  - id: en-quantum-1
+    url: https://www.wired.com/story/logical-qubits-error-correction-2026/
+    title: Quantum researchers demonstrate fault-tolerant logical qubits with low error rates
+    summary: New surface-code architecture cuts physical qubit overhead by a factor of four.
+    body: >-
+      Physicists unveiled a superconducting quantum processor capable of sustaining logical qubits
+      beyond the break-even error-correction threshold, marking a milestone for fault-tolerant
+      quantum computing.
+    source: wired
+    lang: en
+    published_at: "2026-11-27T17:00:00Z"
+
+  - id: en-quantum-2
+    url: https://techcrunch.com/2026/11/27/quantum-error-correction-milestone/
+    title: Quantum error correction milestone brings practical chemistry simulations closer
+    summary: Startups and national labs race to scale logical qubit counts past one hundred.
+    body: >-
+      With improved quantum error correction codes, researchers expect molecular catalysis and
+      materials science workloads to become viable on medium-scale quantum hardware.
+    source: techcrunch
+    lang: en
+    published_at: "2026-11-27T16:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 9: US-China EV battery tariffs & supply chain (EN)
+  # ---------------------------------------------------------------------------
+  - id: en-ev-1
+    url: https://www.nytimes.com/2026/11/28/business/ev-battery-tariffs-lithium.html
+    title: Electric vehicle battery tariffs reshape North American lithium supply chains
+    summary: Automakers shift cathode sourcing toward Canada, Australia, and domestic recycling plants.
+    body: >-
+      Higher import tariffs on electric vehicle battery cells have accelerated investments in
+      North American lithium refining and closed-loop battery recycling facilities.
+    source: nytimes
+    lang: en
+    published_at: "2026-11-28T10:00:00Z"
+
+  - id: en-ev-2
+    url: https://www.npr.org/2026/11/28/ev-charging-battery-recycling-us
+    title: Battery recycling plants expand across US Midwest to supply EV makers
+    summary: Recovered nickel, cobalt, and lithium reduce dependence on overseas mining.
+    body: >-
+      Industrial recyclers are processing spent electric vehicle packs into battery-grade lithium
+      carbonate and nickel sulfate for domestic cell gigafactories.
+    source: npr
+    lang: en
+    published_at: "2026-11-28T09:30:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 10: NASA Artemis lunar habitat & Moon mission (EN)
+  # ---------------------------------------------------------------------------
+  - id: en-moon-1
+    url: https://www.washingtonpost.com/science/2026/11/27/artemis-lunar-south-pole-lander/
+    title: NASA selects lunar south pole landing zone for Artemis crewed mission
+    summary: Astronauts will sample permanently shadowed craters for water ice deposits.
+    body: >-
+      Space agency engineers finalized landing coordinates near Shackleton Crater at the lunar
+      south pole, where water ice could support future Moon habitats and propellant production.
+    source: washington-post
+    lang: en
+    published_at: "2026-11-27T12:00:00Z"
+
+  - id: en-moon-2
+    url: https://www.pbs.org/newshour/science/artemis-spacesuit-lunar-dust-testing
+    title: Next-generation Artemis spacesuits pass lunar dust vacuum chamber tests
+    summary: Redesigned joints and dust-repellent coatings protect astronauts on Moonwalks.
+    body: >-
+      Engineers tested the new lunar surface spacesuit in thermal vacuum chambers simulating the
+      harsh abrasive regolith and extreme temperatures of the Moon's south pole.
+    source: pbs-newshour
+    lang: en
+    published_at: "2026-11-27T11:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 11: UK rail nationalization & high-speed upgrades (EN)
+  # ---------------------------------------------------------------------------
+  - id: en-rail-1
+    url: https://www.bbc.com/news/uk-rail-passenger-operators-public-ownership
+    title: Great British Railways takes over major commuter rail franchises
+    summary: Simplified ticketing and timetable reliability reforms begin across southern England.
+    body: >-
+      Passenger rail operators are moving into unified public management under Great British
+      Railways, promising integrated contactless fares and fewer peak-hour cancellations.
+    source: bbc-news
+    lang: en
+    published_at: "2026-11-26T15:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 12: French nuclear energy EPR reactors (FR)
+  # ---------------------------------------------------------------------------
+  - id: fr-nuclear-1
+    url: https://www.lefigaro.fr/economie/nucleaire-flamanville-epr-montee-puissance-2026
+    title: "Nucléaire : l'EPR de Flamanville atteint sa pleine puissance sur le réseau électrique"
+    summary: EDF confirme le raccordement nominal du réacteur normand avant l'hiver.
+    body: >-
+      Le réacteur nucléaire EPR de Flamanville 3 délivre désormais 1 600 mégawatts sur le réseau
+      français, renforçant la production électrique décarbonée pendant la pointe hivernale.
+    source: le-figaro
+    lang: fr
+    published_at: "2026-11-29T08:00:00Z"
+
+  - id: fr-nuclear-2
+    url: https://www.lemonde.fr/economie/article/2026/11/29/edf-calendrier-nouveaux-reacteurs-epr2.html
+    title: EDF précise le calendrier de construction des six nouveaux réacteurs EPR2
+    summary: Les travaux préparatoires démarrent à Penly et Gravelines avec l'aval de l'Autorité de sûreté.
+    body: >-
+      Le groupe EDF a présenté son plan industriel pour les futurs réacteurs nucléaires EPR2,
+      misant sur la standardisation des chantiers et la formation de soudeurs spécialisés.
+    source: le-monde
+    lang: fr
+    published_at: "2026-11-29T07:30:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 13: French National Assembly budget & deficit vote (FR)
+  # ---------------------------------------------------------------------------
+  - id: fr-budget-1
+    url: https://www.lemonde.fr/politique/article/2026/11/28/assemblee-nationale-vote-budget-2027.html
+    title: L'Assemblée nationale examine le projet de budget 2027 et la trajectoire du déficit
+    summary: Les députés débattent des économies dans les ministères et de la fiscalité des grandes entreprises.
+    body: >-
+      Les discussions budgétaires à l'Assemblée nationale portent sur la réduction du déficit public
+      et le maintien des crédits consacrés à l'éducation, à la justice et à la transition écologique.
+    source: le-monde
+    lang: fr
+    published_at: "2026-11-28T16:00:00Z"
+
+  - id: fr-budget-2
+    url: https://www.liberation.fr/politique/budget-2027-debat-fiscalite-assemblee-2026.html
+    title: "Budget 2027 : vifs débats sur la fiscalité et les dépenses publiques au Parlement"
+    summary: L'opposition réclame davantage d'investissements dans les services publics locaux.
+    body: >-
+      Au Palais-Bourbon, les amendements sur la contribution des grandes entreprises et les dotations
+      aux collectivités territoriales animent l'examen du projet de loi de finances.
+    source: liberation
+    lang: fr
+    published_at: "2026-11-28T15:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 14: Agricultural drought & water management in southern France (FR)
+  # ---------------------------------------------------------------------------
+  - id: fr-drought-1
+    url: https://www.sudouest.fr/environnement/secheresse-agriculture-irrigation-nappes-2026.html
+    title: "Sécheresse agricole : le Sud-Ouest adapte l'irrigation face à la baisse des nappes phréatiques"
+    summary: Les agriculteurs expérimentent des cultures moins gourmandes en eau et des capteurs d'humidité.
+    body: >-
+      Face aux épisodes de sécheresse répétés, les exploitations agricoles du bassin aquitain
+      modernisent leurs réseaux d'irrigation et diversifient les assolements vers le sorgho.
+    source: sud-ouest
+    lang: fr
+    published_at: "2026-11-29T18:00:00Z"
+
+  - id: fr-drought-2
+    url: https://www.reporterre.net/Gestion-de-l-eau-nappes-phreatiques-agriculture-durable
+    title: "Gestion de l'eau : comment préserver les nappes phréatiques et les sols agricoles"
+    summary: Des chercheurs soulignent l'importance des haies et de l'agroécologie pour retenir l'eau.
+    body: >-
+      La recharge hivernale des nappes phréatiques reste insuffisante dans plusieurs départements
+      méditerranéens, relançant le débat sur le partage de la ressource en eau.
+    source: reporterre
+    lang: fr
+    published_at: "2026-11-29T17:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 15: French AI startup ecosystem & sovereign compute (FR)
+  # ---------------------------------------------------------------------------
+  - id: fr-ai-1
+    url: https://www.numerama.com/tech/intelligence-artificielle-supercalculateur-france-2026.html
+    title: Un nouveau supercalculateur français dédié à l'intelligence artificielle ouverte inauguré à Saclay
+    summary: L'infrastructure offre des milliers de GPU aux laboratoires publics et startups européennes.
+    body: >-
+      Installé sur le plateau de Saclay, ce supercalculateur permet d'entraîner des modèles
+      d'intelligence artificielle ouverts en français et dans les langues européennes.
+    source: numerama
+    lang: fr
+    published_at: "2026-11-29T13:00:00Z"
+
+  - id: fr-ai-2
+    url: https://www.bfmtv.com/tech/startups-ia-francaise-levee-fonds-saclay.html
+    title: Les startups françaises d'intelligence artificielle misent sur les modèles spécialisés
+    summary: Santé, robotique et industrie attirent de nouveaux investissements européens.
+    body: >-
+      Plusieurs jeunes pousses parisiennes déploient des modèles d'intelligence artificielle
+      spécialisés pour l'imagerie médicale et l'automatisation industrielle.
+    source: bfmtv
+    lang: fr
+    published_at: "2026-11-29T12:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 16: High-speed train TGV expansion (FR)
+  # ---------------------------------------------------------------------------
+  - id: fr-tgv-1
+    url: https://www.francetvinfo.fr/economie/transports/sncf/tgv-nouvelles-rames-grande-vitesse-2026.html
+    title: La SNCF déploie de nouvelles rames TGV à grande capacité sur l'axe Paris-Lyon
+    summary: Les trains de nouvelle génération consomment 20 % d'électricité en moins.
+    body: >-
+      Les nouvelles rames TGV mises en service sur la ligne à grande vitesse Sud-Est augmentent
+      le nombre de places assises tout en réduisant la consommation énergétique.
+    source: franceinfo
+    lang: fr
+    published_at: "2026-11-26T10:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 17: Deutsche Bahn rail strike & infrastructure modernization (DE + wire dup)
+  # ---------------------------------------------------------------------------
+  - id: de-bahn-1
+    url: https://www.tagesschau.de/wirtschaft/unternehmen/deutsche-bahn-sanierung-schienennetz-2026.html
+    title: Deutsche Bahn treibt Generalsanierung wichtiger Schienenkorridore voran
+    summary: Neue Stellwerke und Gleise sollen die Pünktlichkeit im Fernverkehr deutlich verbessern.
+    body: >-
+      Die Deutsche Bahn modernisiert hochbelastete Bahnstrecken zwischen Frankfurt, Mannheim und
+      Berlin mit digitaler Leit- und Sicherungstechnik für zuverlässigere Zugverbindungen.
+    source: tagesschau
+    lang: de
+    published_at: "2026-11-29T10:00:00Z"
+    content_hash: sha256:wire-bahn-sanierung-de
+
+  - id: de-bahn-dup
+    url: https://www.zdf.de/nachrichten/wirtschaft/deutsche-bahn-generalsanierung-korridore-agentur
+    title: Deutsche Bahn treibt Generalsanierung wichtiger Schienenkorridore voran
+    summary: Neue Stellwerke und Gleise sollen die Pünktlichkeit im Fernverkehr deutlich verbessern.
+    body: >-
+      Die Deutsche Bahn modernisiert hochbelastete Bahnstrecken zwischen Frankfurt, Mannheim und
+      Berlin mit digitaler Leit- und Sicherungstechnik für zuverlässigere Zugverbindungen.
+    source: zdf-heute
+    lang: de
+    published_at: "2026-11-29T09:50:00Z"
+    content_hash: sha256:wire-bahn-sanierung-de
+
+  - id: de-bahn-2
+    url: https://www.sueddeutsche.de/wirtschaft/bahn-fernverkehr-puenktlichkeit-2026.html
+    title: "Fernverkehr der Bahn: Fahrgastverbände fordern schnelleren Ausbau der Knotenbahnhöfe"
+    summary: Überlastete Bahnhöfe in Köln und Hamburg bleiben Engpässe im deutschen Schienennetz.
+    body: >-
+      Experten mahnen neben der Streckensanierung zusätzliche Bahnsteige und digitale Signale in
+      den großen Bahnknoten an, um Verspätungen im Regional- und Fernverkehr zu senken.
+    source: sueddeutsche-zeitung
+    lang: de
+    published_at: "2026-11-29T09:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 18: German Energiewende, wind power & grid expansion (DE)
+  # ---------------------------------------------------------------------------
+  - id: de-energy-1
+    url: https://www.spiegel.de/wirtschaft/energiewende-windkraft-ausbau-stromnetze-2026.html
+    title: "Energiewende: Windkraftausbau erreicht Rekordwert beim Genehmigungstempo"
+    summary: Kürzere Verfahren beschleunigen neue Windparks in Niedersachsen und Brandenburg.
+    body: >-
+      Der Ausbau der Windenergie an Land legt in Deutschland deutlich zu, während Netzbetreiber
+      den Bau neuer Gleichstromtrassen von der Nordsee in den Süden vorantreiben.
+    source: der-spiegel
+    lang: de
+    published_at: "2026-11-28T12:00:00Z"
+
+  - id: de-energy-2
+    url: https://www.deutschlandfunk.de/stromnetze-speicher-energiewende-2026.html
+    title: Stromnetze und Großbatterien sichern Versorgung bei Windflaute
+    summary: Neue Batteriespeicher stabilisieren das deutsche Stromnetz bei schwankender Einspeisung.
+    body: >-
+      Großspeicher und flexible Gaskraftwerke ergänzen die erneuerbaren Energien aus Wind und
+      Photovoltaik, um Netzengpässe zwischen Nord- und Süddeutschland auszugleichen.
+    source: deutschlandfunk
+    lang: de
+    published_at: "2026-11-28T11:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 19: German automotive industry & electric cars (DE)
+  # ---------------------------------------------------------------------------
+  - id: de-auto-1
+    url: https://www.faz.net/aktuell/wirtschaft/auto-verkehr/deutsche-autobauer-elektroautos-2026.html
+    title: Deutsche Autobauer setzen auf günstigere Elektroautos unter 25.000 Euro
+    summary: Neue Batterieplattformen sollen die Wettbewerbsfähigkeit europäischer Hersteller stärken.
+    body: >-
+      Heimische Automobilhersteller bringen kompakte Elektroautos mit LFP-Batterien auf den Markt,
+      um im Volumensegment gegen asiatische Konkurrenten aufzuholen.
+    source: faz
+    lang: de
+    published_at: "2026-11-27T14:00:00Z"
+
+  - id: de-auto-2
+    url: https://www.wiwo.de/unternehmen/auto/elektromobilitaet-ladeinfrastruktur-deutschland-2026.html
+    title: Schnellladenetz für Elektroautos wächst entlang deutscher Autobahnen
+    summary: Über 15.000 neue Schnellladepunkte erleichtern Langstreckenfahrten mit E-Autos.
+    body: >-
+      Betreiber von Schnellladeparks installieren Hochleistungslader an Raststätten und in Städten,
+      damit Elektroautos innerhalb von zwanzig Minuten nachladen können.
+    source: wiwo
+    lang: de
+    published_at: "2026-11-27T13:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Topic 20: German digital government & open source administration (DE)
+  # ---------------------------------------------------------------------------
+  - id: de-govtech-1
+    url: https://netzpolitik.org/2026/open-source-software-oeffentliche-verwaltung-digitale-souveraenitaet/
+    title: Öffentliche Verwaltung baut Open-Source-Arbeitsplätze für digitale Souveränität aus
+    summary: Bundesländer und Kommunen wechseln schrittweise zu offenen Office- und Cloud-Standards.
+    body: >-
+      Mehrere Landesverwaltungen setzen auf Open-Source-Software und offene Schnittstellen, um
+      Abhängigkeiten von einzelnen Softwareanbietern zu verringern.
+    source: netzpolitik
+    lang: de
+    published_at: "2026-11-29T18:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # Host-cap test cluster: 4 articles from www.lemonde.fr on European defence
+  # (Exercises MAX_RESULTS_PER_HOST_IN_TOP_10 = 3 in top 10!)
+  # ---------------------------------------------------------------------------
+  - id: fr-def-lm-1
+    url: https://www.lemonde.fr/international/article/2026/11/30/defense-europeenne-commandement-conjoint.html
+    title: "Défense européenne : l'Union renforce son commandement militaire conjoint"
+    summary: Les Vingt-Sept valident un plan d'achat groupé de munitions et de défense aérienne.
+    body: >-
+      Les ministres européens de la défense ont adopté une feuille de route pour mutualiser
+      l'acquisition de systèmes de défense antiaérienne et de drones de reconnaissance.
+    source: le-monde
+    lang: fr
+    published_at: "2026-11-30T10:30:00Z"
+
+  - id: fr-def-lm-2
+    url: https://www.lemonde.fr/international/article/2026/11/30/defense-europeenne-industrie-munitions.html
+    title: "Industrie de défense : les usines européennes augmentent leur cadence de munitions"
+    summary: Les commandes pluriannuelles soutiennent les chaînes de production en France et en Allemagne.
+    body: >-
+      Les industriels de la défense européens investissent dans de nouvelles lignes d'assemblage
+      pour répondre aux besoins de défense antiaérienne et d'artillerie.
+    source: le-monde
+    lang: fr
+    published_at: "2026-11-30T10:20:00Z"
+
+  - id: fr-def-lm-3
+    url: https://www.lemonde.fr/international/article/2026/11/30/defense-europeenne-satellites-surveillance.html
+    title: "Défense européenne : un réseau satellitaire pour la surveillance des frontières"
+    summary: Le dispositif vise à améliorer la détection précoce des menaces hybrides.
+    body: >-
+      L'Union européenne déploie des capacités spatiales partagées pour la surveillance maritime et
+      la protection des câbles sous-marins stratégiques.
+    source: le-monde
+    lang: fr
+    published_at: "2026-11-30T10:10:00Z"
+
+  - id: fr-def-lm-4
+    url: https://www.lemonde.fr/international/article/2026/11/30/defense-europeenne-budget-otan.html
+    title: "Défense européenne : coordination accrue des budgets militaires avec l'OTAN"
+    summary: Les capitales européennes harmonisent leurs standards d'interopérabilité.
+    body: >-
+      Les États membres ajustent leurs lois de programmation militaire afin de garantir
+      l'interopérabilité logistique et les capacités de défense aérienne en Europe.
+    source: le-monde
+    lang: fr
+    published_at: "2026-11-30T10:00:00Z"
+
+  - id: fr-def-rfi-1
+    url: https://www.rfi.fr/fr/europe/20261130-defense-europeenne-achats-armes-communs
+    title: Les pays de l'UE accélèrent leurs achats communs de défense aérienne
+    summary: Un fonds européen finance la coopération industrielle entre États membres.
+    body: >-
+      L'Union européenne lance de nouveaux programmes d'achats groupés pour renforcer la défense
+      aérienne et la sécurité des infrastructures critiques.
+    source: rfi
+    lang: fr
+    published_at: "2026-11-30T09:55:00Z"
