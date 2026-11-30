@@ -128,6 +128,9 @@ def test_compose_yaml_structure_limits_logging_and_aws_env() -> None:
 
     # Total continuously running memory fits cleanly on a 4 GB t4g.medium
     assert daemon_mem_mib <= 4096
+    # Regression guard: lake-committer needs >= 512 MiB for PyIceberg + PyArrow CoW commits
+    lake_mem = str(services["lake-committer"]["deploy"]["resources"]["limits"]["memory"])
+    assert _parse_mem_mib(lake_mem) >= 512
 
     # Postgres specifics
     pg = services["postgres"]

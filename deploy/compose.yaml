@@ -56,7 +56,7 @@ services:
       resources:
         limits:
           cpus: "1.0"
-          memory: 1280m
+          memory: 1024m
     logging:
       driver: awslogs
       options:
@@ -182,7 +182,7 @@ services:
       resources:
         limits:
           cpus: "0.50"
-          memory: 384m
+          memory: 640m
     logging:
       driver: awslogs
       options:

@@ -749,6 +749,7 @@ class LakeCommitter:
                 effective_watermark=effective_wm,
             )
             committed_names.append("url_aliases")
+            pa.default_memory_pool().release_unused()
 
         if "article_bodies" in tables_to_commit:
             effective_wm = self._effective_watermark(watermarks["article_bodies"], target_hour)
@@ -759,6 +760,7 @@ class LakeCommitter:
                 effective_watermark=effective_wm,
             )
             committed_names.append("article_bodies")
+            pa.default_memory_pool().release_unused()
 
         if "articles" in tables_to_commit:
             effective_wm = self._effective_watermark(watermarks["articles"], target_hour)
@@ -769,6 +771,7 @@ class LakeCommitter:
                 effective_watermark=effective_wm,
             )
             committed_names.append("articles")
+            pa.default_memory_pool().release_unused()
 
         rejections_appended = 0
         if commit_rejections:

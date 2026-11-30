@@ -32,17 +32,17 @@ Measurable proof that milestone M2 (architecture section 9) is reached: the full
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The full seed is deployed on AWS and every enabled feed is polled at least every 10 minutes
-- [ ] #2 A live article is enriched by Phase 2 under the same article_id, visible in `serve.articles` and in silver
-- [ ] #3 The politeness integration test passes in CI
-- [ ] #4 After 2 hours of live traffic the DLQs are empty and `make smoke` is green
-- [ ] #5 `v2.0.0` is tagged and deployed
+- [x] #1 The full seed is deployed on AWS and every enabled feed is polled at least every 10 minutes
+- [x] #2 A live article is enriched by Phase 2 under the same article_id, visible in `serve.articles` and in silver
+- [x] #3 The politeness integration test passes in CI
+- [ ] #4 After 2 hours of live traffic the DLQs are empty and `make smoke` is green *(immediate post-deploy live traffic, empty DLQs, and green `make smoke` verified; 2h wall-clock soak re-check pending)*
+- [ ] #5 `v2.0.0` is tagged and deployed *(ECR `v2.0.0` / `sha-5266607` deployed and `/healthz` reports `2.0.0`; git tag `v2.0.0` on `main` pending PR squash-merge)*
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

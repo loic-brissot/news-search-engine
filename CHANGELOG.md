@@ -8,6 +8,22 @@ as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning--releases).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-30
+
+### Added
+- Full curated publisher seed (`79` publishers, `165` RSS/Atom feeds across `en`, `fr`, and `de`) (#23)
+- Politeness library with `robots.txt` (`protego`), TDM reservation opt-out detection, atomic Postgres host start slots (`ctl.host_state`), and per-host circuit breakers (#24)
+- `article-fetcher` worker with atomic host-slot spacing (`max(Crawl-delay, 5s)`), SQS `DelaySeconds` deferrals, and `host_budget_exceeded` cap (#26)
+- Phase 2 outbox state machine (`ctl.article_registry.phase2_state`), outbox sweeper, and +24h correction re-checks (#27)
+- HTML extraction (`trafilatura`, JSON-LD, meta tags, D3 HTTP/meta/`charset-normalizer` decoding with `ISO-8859-1` → `windows-1252`) and golden publisher fixtures (#28)
+- Language identification with fastText `lid.176.ftz` and confidence/declared/seed fallback rules (#29)
+- Field merge rules and Phase 2 enrichment of the same `article_id` (`content_quality = 3`, body storage, preserved RSS summary and `published_day`) (#30)
+- Identity collision resolution, survivor choice, alias repointing, and tombstones across `serve.articles` and Iceberg `silver` (#31)
+- Phase-aware validation, `ops.outcome_log`, `ops.quality_counts`, `ops.reason_counts`, and filtered/invalid/DLQ outcome routing (#32)
+
+### Changed
+- Adaptive feed-poller scheduling (2–10 min healthy interval, 60 min error backoff), unparsable feed quarantine, and feed health tracking (#25)
+
 ## [1.0.0] - 2026-11-30
 
 ### Added
@@ -34,6 +50,7 @@ as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning--releases).
 - Hourly PyIceberg lake committer with per-table `nse.staging_watermark` snapshots, `lake_gap` guard, and embedded staging-intent sweeper (#13)
 - Full M0 local Compose stack (`make dev`), end-to-end vertical-slice integration test, and `v0.0.0` release (#14)
 
-[Unreleased]: https://github.com/loic-brissot/news-search-engine/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/loic-brissot/news-search-engine/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v0.0.0...v1.0.0
 [0.0.0]: https://github.com/loic-brissot/news-search-engine/releases/tag/v0.0.0
