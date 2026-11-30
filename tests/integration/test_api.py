@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 import math
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import psycopg
 import pytest
@@ -153,7 +155,7 @@ def test_healthz_and_bearer_auth_against_real_postgres(
         headers={"Authorization": f"Bearer {created.raw_key}"},
     )
     assert authed.status_code == 200
-    assert authed.json() == {"results": [], "total_candidates": 0, "limit": 10}
+    assert authed.json() == {"results": [], "total_candidates": 0, "limit": 10, "next_cursor": None}
 
     with pg_conn.transaction(), pg_conn.cursor() as cur:
         cur.execute(
@@ -424,21 +426,25 @@ def test_hybrid_rrf_boosts_dual_branch_match_above_single_branch_matches(
 
     resp = client.get(
         "/v1/search",
-        params={"q": query_text, "lang": "en", "limit": 10},
+        params={"q": query_text, "lang": "en", "limit": 10, "debug": "true"},
         headers={"Authorization": f"Bearer {api_key.raw_key}"},
     )
     assert resp.status_code == 200
     results = resp.json()["results"]
     assert len(results) == 3
 
-    # Exact RRF (k = 60) ranking:
-    # 1. dual_id:      lex rank 1 + dense rank 2 -> 1/61 + 1/62
-    # 2. lex_only_id:  lex rank 2 + dense rank 3 -> 1/62 + 1/63
+    # Exact RRF (k = 60) components:
+    # 1. dual_id:       lex rank 1 + dense rank 2 -> 1/61 + 1/62
+    # 2. lex_only_id:   lex rank 2 + dense rank 3 -> 1/62 + 1/63
     # 3. dense_only_id: dense rank 1 only        -> 1/61
     assert [r["id"] for r in results] == [dual_id, lex_only_id, dense_only_id]
-    assert results[0]["score"] == pytest.approx(1.0 / 61.0 + 1.0 / 62.0)
-    assert results[1]["score"] == pytest.approx(1.0 / 62.0 + 1.0 / 63.0)
-    assert results[2]["score"] == pytest.approx(1.0 / 61.0)
+    assert results[0]["debug"]["rrf"] == pytest.approx(1.0 / 61.0 + 1.0 / 62.0)
+    assert results[1]["debug"]["rrf"] == pytest.approx(1.0 / 62.0 + 1.0 / 63.0)
+    assert results[2]["debug"]["rrf"] == pytest.approx(1.0 / 61.0)
+    for item in results:
+        dbg = item["debug"]
+        assert dbg["source_prior"] == pytest.approx(1.2)
+        assert item["score"] == pytest.approx(dbg["rrf"] * dbg["recency"] * dbg["source_prior"])
 
 
 def test_raw_query_is_never_logged_or_stored_in_any_postgres_table(
@@ -660,3 +666,219 @@ def test_search_collapses_exact_duplicates_into_duplicates_array(
         results_after = resp_after.json()["results"]
         winner_after = next(item for item in results_after if item["id"] == winner["id"])
         assert winner_after["duplicates"] == []
+
+
+def test_pushed_down_filters_return_docs_outside_unfiltered_top_100(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    local_settings: Settings,
+    seed_config: SeedConfig,
+    e5_embedder: E5Embedder,
+) -> None:
+    """TASK-43 AC #2: filters (lang, source, from, to) pushed before LIMIT 100."""
+    indexer = ArticleIndexer(
+        seed_config=seed_config,
+        staging_bucket=local_settings.staging_bucket,
+    )
+    query_text = "maritime logistics corridor"
+    query_vec = e5_embedder.embed_query(query_text)
+    t_recent = datetime(2026, 11, 30, 10, 0, 0, tzinfo=UTC)
+    t_old = datetime(2026, 11, 20, 10, 0, 0, tzinfo=UTC)
+
+    # Index 105 recent high-relevance English bbc-news articles so they fill the top 100.
+    for idx in range(105):
+        _index_article(
+            pg_conn,
+            s3_client,
+            indexer=indexer,
+            embedder=e5_embedder,
+            staging_bucket=local_settings.staging_bucket,
+            raw_url=f"https://www.bbc.co.uk/news/corridor-{idx:03d}",
+            source_id="bbc-news",
+            lang="en",
+            title=f"Maritime logistics corridor expansion report {idx}",
+            summary="Maritime logistics corridor capacity grows across ports.",
+            published_at=t_recent + timedelta(seconds=idx),
+            embedding_override=query_vec,
+        )
+
+    # Target article: French le-monde article published 10 days earlier, orthogonal vector,
+    # and weaker lexical match -> guaranteed outside unfiltered top 100 in both branches.
+    ortho_vec = [0.0] * EMBEDDING_DIM
+    min_idx = min(range(EMBEDDING_DIM), key=lambda i: abs(query_vec[i]))
+    ortho_vec[min_idx] = 1.0
+    dot = sum(a * b for a, b in zip(ortho_vec, query_vec, strict=True))
+    ortho_vec = [a - dot * b for a, b in zip(ortho_vec, query_vec, strict=True)]
+    norm = math.sqrt(sum(v * v for v in ortho_vec))
+    ortho_vec = [v / norm for v in ortho_vec]
+
+    target_id = _index_article(
+        pg_conn,
+        s3_client,
+        indexer=indexer,
+        embedder=e5_embedder,
+        staging_bucket=local_settings.staging_bucket,
+        raw_url="https://www.lemonde.fr/economie/maritime-logistics-corridor-old",
+        source_id="le-monde",
+        lang="fr",
+        title="Maritime logistics corridor",
+        summary=None,
+        published_at=t_old,
+        embedding_override=ortho_vec,
+    )
+
+    api_key = create_api_key(pg_conn, owner="filter-pushdown-tester")
+    headers = {"Authorization": f"Bearer {api_key.raw_key}"}
+    app = create_app(local_settings, seed_config=seed_config, embedder=e5_embedder)
+
+    with TestClient(app) as client:
+        # Unfiltered search with limit=50 returns top 50, none of which is target_id.
+        unfiltered = client.get(
+            "/v1/search",
+            params={"q": query_text, "limit": 50},
+            headers=headers,
+        )
+        assert unfiltered.status_code == 200
+        assert target_id not in {r["id"] for r in unfiltered.json()["results"]}
+
+        # Filtered by lang=fr, source=le-monde, from/to around t_old -> finds target_id!
+        filtered = client.get(
+            "/v1/search",
+            params={
+                "q": query_text,
+                "lang": "fr",
+                "source": "le-monde",
+                "from": (t_old - timedelta(hours=1)).isoformat(),
+                "to": (t_old + timedelta(hours=1)).isoformat(),
+                "limit": 10,
+            },
+            headers=headers,
+        )
+        assert filtered.status_code == 200
+        results = filtered.json()["results"]
+        assert [r["id"] for r in results] == [target_id]
+
+
+def test_host_cap_cursor_pagination_sort_and_article_by_id(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    local_settings: Settings,
+    seed_config: SeedConfig,
+    e5_embedder: E5Embedder,
+) -> None:
+    """TASK-43 AC #1, #4, #5, #6: host cap <= 3 in top 10, cursor, sort, /v1/articles/{id}."""
+    from nse.contracts import StagedArticleDelete
+
+    indexer = ArticleIndexer(
+        seed_config=seed_config,
+        staging_bucket=local_settings.staging_bucket,
+    )
+    query_text = "semiconductor fabrication investment"
+    t0 = datetime(2026, 11, 29, 12, 0, 0, tzinfo=UTC)
+
+    # Index 14 matching articles across 4 hosts: 5 on bbc.co.uk, 3 each on the others.
+    host_specs = [
+        ("www.bbc.co.uk", "bbc-news", "en", 5),
+        ("www.lemonde.fr", "le-monde", "fr", 3),
+        ("www.spiegel.de", "der-spiegel", "de", 3),
+        ("www.theguardian.com", "the-guardian", "en", 3),
+    ]
+    all_ids: list[str] = []
+    idx = 0
+    for host, source_id, lang, count in host_specs:
+        for _ in range(count):
+            art_id = _index_article(
+                pg_conn,
+                s3_client,
+                indexer=indexer,
+                embedder=e5_embedder,
+                staging_bucket=local_settings.staging_bucket,
+                raw_url=f"https://{host}/news/semi-{idx}",
+                source_id=source_id,
+                lang=lang,
+                title=f"Semiconductor fabrication investment plan {idx}",
+                summary="Major semiconductor fabrication investment announced.",
+                published_at=t0 + timedelta(minutes=idx * 5),
+            )
+            all_ids.append(art_id)
+            idx += 1
+
+    api_key = create_api_key(pg_conn, owner="host-cap-cursor-tester")
+    headers = {"Authorization": f"Bearer {api_key.raw_key}"}
+    app = create_app(local_settings, seed_config=seed_config, embedder=e5_embedder)
+
+    with TestClient(app) as client:
+        # 1. Top 10 never holds more than 3 results from one host.
+        top10_resp = client.get(
+            "/v1/search",
+            params={"q": query_text, "limit": 10},
+            headers=headers,
+        )
+        assert top10_resp.status_code == 200
+        top10 = top10_resp.json()["results"]
+        assert len(top10) == 10
+        host_counts = Counter(urlsplit(item["url"]).hostname for item in top10)
+        assert max(host_counts.values()) <= 3
+
+        # 2. Cursor pagination returns all 14 with no duplicates and no gaps.
+        paginated_ids: list[str] = []
+        cursor: str | None = None
+        while True:
+            params: dict[str, Any] = {"q": query_text, "limit": 4}
+            if cursor is not None:
+                params["cursor"] = cursor
+            page_resp = client.get("/v1/search", params=params, headers=headers)
+            assert page_resp.status_code == 200
+            payload = page_resp.json()
+            paginated_ids.extend(item["id"] for item in payload["results"])
+            cursor = payload["next_cursor"]
+            if cursor is None:
+                break
+
+        assert len(paginated_ids) == 14
+        assert len(set(paginated_ids)) == 14
+        assert set(paginated_ids) == set(all_ids)
+
+        # 3. sort=date orders strictly newest first.
+        date_resp = client.get(
+            "/v1/search",
+            params={"q": query_text, "sort": "date", "limit": 10},
+            headers=headers,
+        )
+        assert date_resp.status_code == 200
+        dates = [datetime.fromisoformat(r["published_at"]) for r in date_resp.json()["results"]]
+        assert dates == sorted(dates, reverse=True)
+
+        # 4. GET /v1/articles/{id} returns article, 404 for unknown, 404 after tombstone.
+        target_id = all_ids[0]
+        art_resp = client.get(f"/v1/articles/{target_id}", headers=headers)
+        assert art_resp.status_code == 200
+        art_body = art_resp.json()
+        assert art_body["id"] == target_id
+        assert "body" not in art_body
+        assert "body_text" not in art_body
+
+        assert client.get("/v1/articles/nonexistent-article-id", headers=headers).status_code == 404
+
+        staged_del = stage_snapshot(
+            pg_conn,
+            s3_client,
+            bucket=local_settings.staging_bucket,
+            article_id=target_id,
+            path="live",
+            staged_at=t0 + timedelta(hours=2),
+            build_snapshot=lambda v: StagedArticleDelete(
+                article_id=target_id,
+                version=v,
+                published_day=t0.date(),
+                staged_at=t0 + timedelta(hours=2),
+                superseded_by=all_ids[1],
+                reason="identity_collision",
+                pipeline_version=nse.__version__,
+            ),
+        )
+        assert (
+            indexer.index_staging_key(pg_conn, s3_client, staged_del.staging_key).status
+            == "deleted"
+        )
+        assert client.get(f"/v1/articles/{target_id}", headers=headers).status_code == 404

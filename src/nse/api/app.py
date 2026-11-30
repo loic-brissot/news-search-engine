@@ -8,19 +8,26 @@ import sys
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Annotated, Any
+from datetime import datetime
+from typing import Annotated, Any, cast
 
 import psycopg
 import uvicorn
-from fastapi import FastAPI, Header, HTTPException, Query, Request, Response, status
+from fastapi import FastAPI, Header, HTTPException, Path, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict
 
 import nse
 from nse.admin.apikeys import verify_api_key
 from nse.api.search import (
+    DEFAULT_RECENCY_BIAS,
     DEFAULT_SEARCH_LIMIT,
     MAX_SEARCH_LIMIT,
+    VALID_SEARCH_SORTS,
+    ArticleResponse,
+    InvalidCursorError,
     SearchResponse,
+    SearchSort,
+    get_article_by_id,
     hybrid_search,
 )
 from nse.api.stats import StatsResponse, collect_stats
@@ -133,10 +140,41 @@ def create_app(
             str | None,
             Query(description="Optional ISO language filter configured in seeds/languages.yaml."),
         ] = None,
+        source: Annotated[
+            str | None,
+            Query(description="Optional publisher source_id filter."),
+        ] = None,
+        from_dt: Annotated[
+            datetime | None,
+            Query(alias="from", description="Optional lower bound on published_at (ISO-8601)."),
+        ] = None,
+        to_dt: Annotated[
+            datetime | None,
+            Query(alias="to", description="Optional upper bound on published_at (ISO-8601)."),
+        ] = None,
+        sort: Annotated[
+            str,
+            Query(description="Result ordering: 'relevance' (default) or 'date'."),
+        ] = "relevance",
+        recency_bias: Annotated[
+            float,
+            Query(
+                ge=0.0,
+                description="Recency decay multiplier (default 1.0 -> 48h half-life; 0 disables).",
+            ),
+        ] = DEFAULT_RECENCY_BIAS,
         limit: Annotated[
             int,
             Query(ge=1, le=MAX_SEARCH_LIMIT, description="Maximum results to return (1..50)."),
         ] = DEFAULT_SEARCH_LIMIT,
+        cursor: Annotated[
+            str | None,
+            Query(description="Opaque pagination cursor returned by a previous search."),
+        ] = None,
+        debug: Annotated[
+            bool,
+            Query(description="Include score component breakdown in each result."),
+        ] = False,
         authorization: Annotated[str | None, Header(alias="Authorization")] = None,
     ) -> SearchResponse:
         """Hybrid lexical + dense article search with RRF (k=60) behind Bearer API key auth."""
@@ -175,15 +213,74 @@ def create_app(
                         detail=f"Unsupported language filter. Supported languages: {supported}.",
                     )
 
+            normalized_source: str | None = None
+            if source is not None:
+                normalized_source = source.strip()
+                if not normalized_source:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail="Filter 'source' must be a non-empty string.",
+                    )
+
+            normalized_sort = sort.strip().lower()
+            if normalized_sort not in VALID_SEARCH_SORTS:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Unsupported sort parameter. Expected 'relevance' or 'date'.",
+                )
+
             active_embedder = _resolve_embedder()
-            return hybrid_search(
-                conn,
-                query=q,
-                embedder=active_embedder,
-                seed_config=resolved_seeds,
-                lang=normalized_lang,
-                limit=limit,
+            try:
+                return hybrid_search(
+                    conn,
+                    query=q,
+                    embedder=active_embedder,
+                    seed_config=resolved_seeds,
+                    lang=normalized_lang,
+                    source=normalized_source,
+                    from_dt=from_dt,
+                    to_dt=to_dt,
+                    sort=cast(SearchSort, normalized_sort),
+                    recency_bias=recency_bias,
+                    limit=limit,
+                    cursor=cursor,
+                    debug=debug,
+                )
+            except (InvalidCursorError, ValueError) as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=str(exc),
+                ) from exc
+
+    @app.get("/v1/articles/{article_id}", response_model=ArticleResponse)
+    def get_article(
+        article_id: Annotated[str, Path(description="Article SHA-256 ID.")],
+        authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+    ) -> ArticleResponse:
+        """Return legal metadata for a single live article, or 404 if unknown/tombstoned."""
+        token = _extract_bearer_token(authorization)
+        if token is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Missing or invalid Bearer API key.",
+                headers=_UNAUTHORIZED_HEADERS,
             )
+
+        with psycopg.connect(cfg.database_url) as conn:
+            api_key_record = verify_api_key(conn, token)
+            if api_key_record is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid or revoked Bearer API key.",
+                    headers=_UNAUTHORIZED_HEADERS,
+                )
+            article = get_article_by_id(conn, article_id=article_id)
+            if article is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Article not found.",
+                )
+            return article
 
     @app.get("/v1/stats", response_model=StatsResponse)
     def stats(

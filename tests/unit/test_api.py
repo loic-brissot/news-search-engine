@@ -5,11 +5,13 @@ from __future__ import annotations
 import logging
 import math
 import tomllib
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import psycopg
 import pytest
@@ -26,9 +28,11 @@ from nse.api import (
     CANDIDATE_LIMIT,
     MAX_SUMMARY_CHARS,
     RRF_K,
+    InvalidCursorError,
     SearchArticleResult,
     create_app,
     fuse_rrf,
+    get_article_by_id,
     hybrid_search,
     run_api_server,
     truncate_summary,
@@ -305,11 +309,13 @@ def test_hybrid_search_sql_pushes_lang_filter_and_is_config_driven() -> None:
         seed_config=custom_seeds,
         lang=None,
         limit=10,
+        now=t_new,
     )
     assert embedder.queries == ["renewable energy"]
     assert response.total_candidates == 2
     assert response.limit == 10
-    # Tied RRF scores break by published_at DESC -> art-b before art-a.
+    assert response.next_cursor is None
+    # Tied RRF scores, same tier -> newer art-b has recency=1.0 vs art-a recency=0.5^(24/48).
     assert [r.id for r in response.results] == ["art-b", "art-a"]
     assert response.results[0].url == "https://www.bbc.co.uk/raw-b"
     assert response.results[0].summary is None
@@ -317,7 +323,9 @@ def test_hybrid_search_sql_pushes_lang_filter_and_is_config_driven() -> None:
     assert response.results[1].summary is not None
     assert len(response.results[1].summary) <= 200
     assert response.results[1].summary.endswith("…")
-    assert math.isclose(response.results[0].score, 1.0 / 61.0 + 1.0 / 62.0)
+    # bbc-news is tier 1 -> source_prior=1.2, art-b age_h=0 -> recency=1.0
+    assert math.isclose(response.results[0].score, (1.0 / 61.0 + 1.0 / 62.0) * 1.0 * 1.2)
+    assert "debug" not in response.results[0].model_dump()
 
     lexical_sql, lexical_params = conn_all.cursor_obj.executed[0]
     assert "CASE a.lang" in lexical_sql
@@ -679,3 +687,304 @@ def test_hybrid_search_collapses_duplicate_groups_and_populates_duplicates() -> 
     assert "duplicate_group_id = ANY" in dup_sql
     assert dup_params == (["hash-group-1"],)
     assert "body" not in dup_sql.lower()
+
+
+def test_hybrid_search_recency_source_prior_and_debug_components() -> None:
+    """AC #3: Score = RRF * recency * source_prior, recency_bias override, debug=true."""
+    custom_seeds = SeedConfig(
+        languages={"en": LanguageAnalyzerConfig(base="english", unaccent=True)},
+        publishers=[
+            PublisherConfig(
+                id="tier1-pub",
+                name="Tier 1",
+                lang="en",
+                tier=1,
+                feeds=["https://tier1.example.com/rss.xml"],
+                article_hosts=["tier1.example.com"],
+            ),
+            PublisherConfig(
+                id="tier3-pub",
+                name="Tier 3",
+                lang="en",
+                tier=3,
+                feeds=["https://tier3.example.com/rss.xml"],
+                article_hosts=["tier3.example.com"],
+            ),
+        ],
+    )
+    now = datetime(2026, 11, 30, 12, 0, 0, tzinfo=UTC)
+    t_48h_ago = now - timedelta(hours=48)
+
+    rows = [
+        (
+            "art-t1-old",
+            "https://tier1.example.com/1",
+            None,
+            "Tier 1 Old",
+            "Summary",
+            "rss",
+            "tier1-pub",
+            "en",
+            t_48h_ago,
+            None,
+        ),
+        (
+            "art-t3-new",
+            "https://tier3.example.com/2",
+            None,
+            "Tier 3 New",
+            "Summary",
+            "rss",
+            "tier3-pub",
+            "en",
+            now,
+            None,
+        ),
+    ]
+    # Equal RRF: each appears at rank 1 in one branch -> 1/61.
+    conn = _FakeConnection(fetchall_results=[[("art-t1-old",)], [("art-t3-new",)], rows])
+    resp = hybrid_search(
+        conn,  # type: ignore[arg-type]
+        query="energy",
+        embedder=_StubEmbedder(),
+        seed_config=custom_seeds,
+        debug=True,
+        now=now,
+    )
+    by_id = {r.id: r for r in resp.results}
+
+    # art-t1-old: rrf=1/61, recency=0.5^(48/48)=0.5, source_prior=1.2 -> 0.6/61
+    # art-t3-new: rrf=1/61, recency=1.0, source_prior=0.8 -> 0.8/61
+    assert [r.id for r in resp.results] == ["art-t3-new", "art-t1-old"]
+    d_old = by_id["art-t1-old"].debug
+    assert d_old is not None
+    assert d_old.rrf == pytest.approx(1.0 / 61.0)
+    assert d_old.recency == pytest.approx(0.5)
+    assert d_old.source_prior == pytest.approx(1.2)
+    assert d_old.lexical_rank == 1
+    assert d_old.dense_rank is None
+    assert d_old.age_hours == pytest.approx(48.0)
+    assert d_old.recency_bias == pytest.approx(1.0)
+    assert d_old.final_score == pytest.approx((1.0 / 61.0) * 0.5 * 1.2)
+    assert by_id["art-t1-old"].score == pytest.approx(d_old.final_score)
+
+    # With recency_bias=0.0, recency becomes 1.0 -> tier1 (1.2) beats tier3 (0.8)!
+    conn_nobias = _FakeConnection(fetchall_results=[[("art-t1-old",)], [("art-t3-new",)], rows])
+    resp_nobias = hybrid_search(
+        conn_nobias,  # type: ignore[arg-type]
+        query="energy",
+        embedder=_StubEmbedder(),
+        seed_config=custom_seeds,
+        recency_bias=0.0,
+        debug=True,
+        now=now,
+    )
+    assert [r.id for r in resp_nobias.results] == ["art-t1-old", "art-t3-new"]
+    assert resp_nobias.results[0].debug is not None
+    assert resp_nobias.results[0].debug.recency == pytest.approx(1.0)
+
+
+def test_hybrid_search_pushes_all_filters_before_limit_in_both_branches() -> None:
+    """AC #2: lang, source, from, to are pushed into WHERE before LIMIT 100 in both branches."""
+    seeds = load_seed_config()
+    from_dt = datetime(2026, 11, 28, 0, 0, 0, tzinfo=UTC)
+    to_dt = datetime(2026, 11, 30, 0, 0, 0, tzinfo=UTC)
+
+    conn = _FakeConnection(fetchall_results=[[], []])
+    hybrid_search(
+        conn,  # type: ignore[arg-type]
+        query="climate policy",
+        embedder=_StubEmbedder(),
+        seed_config=seeds,
+        lang="fr",
+        source="le-monde",
+        from_dt=from_dt,
+        to_dt=to_dt,
+    )
+    lex_sql, lex_params = conn.cursor_obj.executed[0]
+    dense_sql, dense_params = conn.cursor_obj.executed[1]
+
+    for sql_text in (lex_sql, dense_sql):
+        limit_pos = sql_text.index("LIMIT %s")
+        for col in ("lang = %s", "source_id = %s", "published_at >= %s", "published_at <= %s"):
+            assert col in sql_text
+            assert sql_text.index(col) < limit_pos
+
+    assert "fr" in lex_params
+    assert "le-monde" in lex_params
+    assert from_dt in lex_params
+    assert to_dt in lex_params
+    assert "fr" in dense_params
+    assert "le-monde" in dense_params
+    assert from_dt in dense_params
+    assert to_dt in dense_params
+
+
+def test_hybrid_search_top_10_host_cap_and_cursor_pagination() -> None:
+    """AC #4 & #5: <= 3 results per host in top 10; cursor pagination has no duplicate or gap."""
+    seeds = load_seed_config()
+    now = datetime(2026, 11, 30, 12, 0, 0, tzinfo=UTC)
+
+    # 15 articles across 4 hosts: 6 from host-a (highest RRF), 3 from host-b, 3 from host-c,
+    # 3 from host-d.
+    hosts = [
+        ("host-a.example.com", 6),
+        ("host-b.example.com", 3),
+        ("host-c.example.com", 3),
+        ("host-d.example.com", 3),
+    ]
+    ordered_ids: list[str] = []
+    rows: list[tuple[Any, ...]] = []
+    idx = 0
+    for host, count in hosts:
+        for _ in range(count):
+            art_id = f"art-{idx:02d}"
+            ordered_ids.append(art_id)
+            rows.append(
+                (
+                    art_id,
+                    f"https://{host}/news/{idx}",
+                    None,
+                    f"Title {idx}",
+                    "Summary",
+                    "rss",
+                    "bbc-news",
+                    "en",
+                    now,
+                    None,
+                )
+            )
+            idx += 1
+
+    # Page through all 15 with limit=4 (4 pages: 4, 4, 4, 3).
+    collected_ids: list[str] = []
+    cursor: str | None = None
+    while True:
+        conn = _FakeConnection(fetchall_results=[[(aid,) for aid in ordered_ids], [], rows])
+        resp = hybrid_search(
+            conn,  # type: ignore[arg-type]
+            query="global news",
+            embedder=_StubEmbedder(),
+            seed_config=seeds,
+            limit=4,
+            cursor=cursor,
+            now=now,
+        )
+        collected_ids.extend(r.id for r in resp.results)
+        if resp.next_cursor is None:
+            break
+        cursor = resp.next_cursor
+
+    assert len(collected_ids) == 15
+    assert len(set(collected_ids)) == 15
+    assert set(collected_ids) == set(ordered_ids)
+
+    # Verify top 10 has at most 3 results per host.
+    conn_top10 = _FakeConnection(fetchall_results=[[(aid,) for aid in ordered_ids], [], rows])
+    top10_resp = hybrid_search(
+        conn_top10,  # type: ignore[arg-type]
+        query="global news",
+        embedder=_StubEmbedder(),
+        seed_config=seeds,
+        limit=10,
+        now=now,
+    )
+    assert len(top10_resp.results) == 10
+    host_counts = Counter(urlsplit(r.url).hostname for r in top10_resp.results)
+    assert max(host_counts.values()) <= 3
+    assert host_counts["host-a.example.com"] == 3
+
+    # Invalid or mismatched cursor raises InvalidCursorError.
+    conn_err = _FakeConnection(fetchall_results=[[], []])
+    with pytest.raises(InvalidCursorError):
+        hybrid_search(
+            conn_err,  # type: ignore[arg-type]
+            query="global news",
+            embedder=_StubEmbedder(),
+            seed_config=seeds,
+            cursor="not-valid-base64!",
+        )
+    assert top10_resp.next_cursor is not None
+    with pytest.raises(InvalidCursorError, match="match query parameters"):
+        hybrid_search(
+            conn_err,  # type: ignore[arg-type]
+            query="different query",
+            embedder=_StubEmbedder(),
+            seed_config=seeds,
+            cursor=top10_resp.next_cursor,
+        )
+
+
+def test_search_params_and_get_article_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """AC #1 & #6: /v1/search accepts all 10 params; /v1/articles/{id} returns article or 404."""
+    now = datetime(2026, 11, 30, 12, 0, 0, tzinfo=UTC)
+    article_row = (
+        "art-found-1",
+        "https://www.bbc.co.uk/news/1",
+        "https://www.bbc.com/news/1",
+        "Headline",
+        "Publisher summary.",
+        "rss",
+        "bbc-news",
+        "en",
+        now,
+        None,
+    )
+
+    def _fake_connect(_url: str) -> _FakeConnection:
+        return _FakeConnection(fetchall_results=[[article_row]])
+
+    monkeypatch.setattr(psycopg, "connect", _fake_connect)
+    monkeypatch.setattr(
+        api_app_module,
+        "verify_api_key",
+        lambda _conn, _token: _active_key_record(),
+    )
+
+    app = create_app(Settings(), seed_config=load_seed_config(), embedder=_StubEmbedder())
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer nse_valid_test_token_123456"}
+
+    # Unauthenticated /v1/articles/{id} -> 401.
+    assert client.get("/v1/articles/art-found-1").status_code == 401
+
+    # Found article -> 200 without body fields.
+    resp_ok = client.get("/v1/articles/art-found-1", headers=headers)
+    assert resp_ok.status_code == 200
+    body = resp_ok.json()
+    assert body["id"] == "art-found-1"
+    assert body["url"] == "https://www.bbc.com/news/1"
+    assert "body" not in body
+    assert "body_text" not in body
+
+    # Unknown / tombstoned article -> 404.
+    monkeypatch.setattr(psycopg, "connect", lambda _url: _FakeConnection(fetchall_results=[[]]))
+    resp_404 = client.get("/v1/articles/unknown-id", headers=headers)
+    assert resp_404.status_code == 404
+
+    # Invalid sort / recency_bias / from > to / cursor -> 422.
+    assert (
+        client.get("/v1/search", params={"q": "x", "sort": "invalid"}, headers=headers).status_code
+        == 422
+    )
+    assert (
+        client.get(
+            "/v1/search", params={"q": "x", "recency_bias": -0.5}, headers=headers
+        ).status_code
+        == 422
+    )
+    assert (
+        client.get(
+            "/v1/search",
+            params={"q": "x", "from": "2026-11-30T00:00:00Z", "to": "2026-11-29T00:00:00Z"},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+    assert (
+        client.get(
+            "/v1/search", params={"q": "x", "cursor": "bad-cursor"}, headers=headers
+        ).status_code
+        == 422
+    )
+    assert get_article_by_id(_FakeConnection(), article_id="   ") is None  # type: ignore[arg-type]

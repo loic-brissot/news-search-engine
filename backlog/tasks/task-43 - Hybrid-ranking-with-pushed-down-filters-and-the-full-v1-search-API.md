@@ -1,7 +1,7 @@
 ---
 id: TASK-43
 title: Hybrid ranking with pushed-down filters and the full v1 search API
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-29T10:45:00Z'
 labels:
@@ -27,12 +27,12 @@ D12 and D16. Filters (lang, source, from, to) must be pushed into both candidate
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `GET /v1/search` accepts q, lang, source, from, to, sort, recency_bias, limit, cursor and debug
-- [ ] #2 A filter matching only documents outside the unfiltered top 100 still returns them (test)
-- [ ] #3 Scores follow RRF x recency x source_prior as specified, and `debug=true` returns each component
-- [ ] #4 The top 10 never holds more than 3 results from one host
-- [ ] #5 Cursor pagination returns no duplicate and no gap across pages
-- [ ] #6 `GET /v1/articles/{id}` returns the article and 404 for unknown or tombstoned IDs
+- [x] #1 `GET /v1/search` accepts q, lang, source, from, to, sort, recency_bias, limit, cursor and debug
+- [x] #2 A filter matching only documents outside the unfiltered top 100 still returns them (test)
+- [x] #3 Scores follow RRF x recency x source_prior as specified, and `debug=true` returns each component
+- [x] #4 The top 10 never holds more than 3 results from one host
+- [x] #5 Cursor pagination returns no duplicate and no gap across pages
+- [x] #6 `GET /v1/articles/{id}` returns the article and 404 for unknown or tombstoned IDs
 <!-- AC:END -->
 
 ## Definition of Done
