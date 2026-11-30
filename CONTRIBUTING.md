@@ -18,6 +18,8 @@ Work is tracked in [`backlog/`](backlog/) using [Backlog.md](https://github.com/
 | uv | ≥ 0.10 | `brew install uv` |
 | Docker | ≥ 24 | Docker Desktop |
 | Terraform | ≥ 1.10 (S3 native state locking) | `brew tap hashicorp/tap && brew install hashicorp/tap/terraform` |
+| tflint | ≥ 0.60 | `brew install tflint` |
+| trivy | ≥ 0.60 | `brew install trivy` |
 | AWS CLI | v2 | `brew install awscli` |
 
 AWS access uses the profile `news-search-engine-mfa`. Refresh its MFA session
@@ -145,7 +147,7 @@ Terraform lives in `infra/`, in a single region (`eu-west-1`). All resources are
 
 Deployments are manual, from a laptop with the MFA profile. CI does not hold AWS credentials.
 
-Local, uncommitted configuration goes in `infra/envs/dev/terraform.tfvars` (git-ignored), for example `alert_email`, which receives CloudWatch alarms and AWS Budget notifications. Confirm the SNS subscription e-mail after the first deploy.
+Local, uncommitted configuration goes in `infra/envs/dev/terraform.tfvars` (git-ignored; copy from `infra/envs/dev/terraform.tfvars.example`), for example `alert_email`, which receives CloudWatch alarms and AWS Budget notifications. Confirm the SNS subscription e-mail after the first deploy.
 
 First-time setup (once per AWS account):
 

@@ -20,6 +20,16 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: "v0.66.0"
+      - uses: aquasecurity/setup-trivy@v0.3.1
+        with:
+          version: "v0.71.2"
       - name: Install dependencies
         run: uv sync --frozen --all-groups
       - name: Run static checks

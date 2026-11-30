@@ -37,6 +37,8 @@ htmlcov/
 *.tfstate
 *.tfstate.*
 *.tfplan
+*.tfplan.*
+tfplan*
 crash.log
 crash.*.log
 override.tf
@@ -45,6 +47,9 @@ override.tf.json
 *_override.tf.json
 infra/envs/dev/terraform.tfvars
 *.tfvars
+!*.tfvars.example
+backend.hcl
+*.tfbackend
 
 # Local model, data & stack caches
 .cache/
