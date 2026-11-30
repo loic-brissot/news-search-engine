@@ -299,6 +299,13 @@ class _InMemoryFeedCursor:
                 raise AssertionError(f"Unexpected host_state UPDATE in fake DB: {query}")
             self._result_one = _host_row_tuple(row)
             self._result_all = [self._result_one]
+        elif "INSERT INTO OPS.EMITTED_LOG" in normalized:
+            self._result_one = None
+            self._result_all = []
+        elif "UPDATE OPS.EMITTED_LOG" in normalized:
+            assert params is not None and isinstance(params, tuple)
+            self._result_one = (params[2],)
+            self._result_all = [self._result_one]
         else:
             raise AssertionError(f"Unexpected SQL in fake DB: {query}")
 

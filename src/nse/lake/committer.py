@@ -40,6 +40,12 @@ from nse.lake.tables import (
     get_table_watermark,
     record_watermark_snapshot,
 )
+from nse.reconciliation.logs import (
+    LakeAppliedRow,
+    LakeTableName,
+    backfill_lake_applied_from_watermarks,
+    record_lake_applied_batch,
+)
 from nse.staging.commit import assert_no_open_transaction
 from nse.staging.keys import (
     S3GetObjectClient,
@@ -414,6 +420,21 @@ class LakeCommitter:
             for name in (*COMMIT_TABLE_ORDER, "rejections")
         }
 
+    def backfill_lake_applied_log(
+        self,
+        conn: psycopg.Connection[Any],
+        *,
+        now: datetime | None = None,
+    ) -> dict[LakeTableName, int]:
+        """Backfill missing `ops.lake_applied_log` rows from Iceberg snapshot watermarks."""
+        return backfill_lake_applied_from_watermarks(
+            conn,
+            self.catalog,
+            namespace=self.namespace,
+            retention_days=self.staging_retention_days,
+            now=now,
+        )
+
     def _effective_watermark(
         self,
         current_watermark: datetime | None,
@@ -739,6 +760,10 @@ class LakeCommitter:
         articles_upserted = 0
         articles_deleted = 0
         committed_names: list[str] = []
+        applied_article_rows = [
+            LakeAppliedRow(staging_key=sk, article_id=aid, version=ver)
+            for sk, aid, ver in winning_rows
+        ]
 
         if "url_aliases" in tables_to_commit:
             effective_wm = self._effective_watermark(watermarks["url_aliases"], target_hour)
@@ -749,6 +774,15 @@ class LakeCommitter:
                 effective_watermark=effective_wm,
             )
             committed_names.append("url_aliases")
+            alias_snap = tables["url_aliases"].current_snapshot()
+            record_lake_applied_batch(
+                conn,
+                table_name="url_aliases",
+                hour=target_hour,
+                rows=applied_article_rows,
+                snapshot_id=int(alias_snap.snapshot_id) if alias_snap is not None else None,
+                applied_at=now_utc,
+            )
             pa.default_memory_pool().release_unused()
 
         if "article_bodies" in tables_to_commit:
@@ -760,6 +794,15 @@ class LakeCommitter:
                 effective_watermark=effective_wm,
             )
             committed_names.append("article_bodies")
+            body_snap = tables["article_bodies"].current_snapshot()
+            record_lake_applied_batch(
+                conn,
+                table_name="article_bodies",
+                hour=target_hour,
+                rows=applied_article_rows,
+                snapshot_id=int(body_snap.snapshot_id) if body_snap is not None else None,
+                applied_at=now_utc,
+            )
             pa.default_memory_pool().release_unused()
 
         if "articles" in tables_to_commit:
@@ -771,6 +814,15 @@ class LakeCommitter:
                 effective_watermark=effective_wm,
             )
             committed_names.append("articles")
+            articles_snap = tables["articles"].current_snapshot()
+            record_lake_applied_batch(
+                conn,
+                table_name="articles",
+                hour=target_hour,
+                rows=applied_article_rows,
+                snapshot_id=int(articles_snap.snapshot_id) if articles_snap is not None else None,
+                applied_at=now_utc,
+            )
             pa.default_memory_pool().release_unused()
 
         rejections_appended = 0
@@ -780,6 +832,24 @@ class LakeCommitter:
                 tables["rejections"],
                 rejection_rows=rejection_rows,
                 effective_watermark=effective_rej_wm,
+            )
+            rej_snap = tables["rejections"].current_snapshot()
+            record_lake_applied_batch(
+                conn,
+                table_name="rejections",
+                hour=target_hour,
+                rows=[
+                    LakeAppliedRow(
+                        staging_key=str(row["rejection_id"]),
+                        article_id=(
+                            str(row["article_id"]) if row["article_id"] is not None else None
+                        ),
+                        version=None,
+                    )
+                    for row in rejection_rows
+                ],
+                snapshot_id=int(rej_snap.snapshot_id) if rej_snap is not None else None,
+                applied_at=now_utc,
             )
 
         return HourCommitResult(
@@ -839,6 +909,7 @@ class LakeCommitter:
         assert_no_open_transaction(conn)
 
         tables = self.ensure_tables()
+        self.backfill_lake_applied_log(conn, now=now_utc)
         watermarks = self.get_watermarks(tables)
         rejections_wm = get_table_watermark(tables["rejections"])
         existing_watermarks = [wm for wm in watermarks.values() if wm is not None]
@@ -931,6 +1002,11 @@ def run_lake_committer_loop(
         staging_retention_days=cfg.staging_retention_days,
     )
     committer.ensure_tables()
+    startup_now = now_fn() if now_fn is not None else None
+    with psycopg.connect(cfg.database_url) as conn:
+        backfilled = committer.backfill_lake_applied_log(conn, now=startup_now)
+        if any(backfilled.values()):
+            logger.info("Backfilled ops.lake_applied_log on startup: %s", backfilled)
 
     shutdown = stop_event or threading.Event()
     install_signals = stop_event is None and threading.current_thread() is threading.main_thread()

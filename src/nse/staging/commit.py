@@ -84,6 +84,7 @@ class StagedIntentRecord:
     state: StagingState
     created_at: datetime
     written_at: datetime | None
+    emitted_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +116,7 @@ def allocate_staging_intent(
     set_phase2_pending: bool = False,
     source_id: str | None = None,
     raw_url: str | None = None,
+    emitted_key: str | None = None,
 ) -> StagingIntent:
     """Run Tx1: allocate the next version and commit an `intended` row in `ops.staged_log`.
 
@@ -199,11 +201,12 @@ def allocate_staging_intent(
                 version,
                 hour,
                 path,
-                state
+                state,
+                emitted_key
             )
-            VALUES (%s, %s, %s, %s, %s, 'intended');
+            VALUES (%s, %s, %s, %s, %s, 'intended', %s);
             """,
-            (staging_key, article_id, new_version, hour, path),
+            (staging_key, article_id, new_version, hour, path, emitted_key),
         )
 
     return StagingIntent(
@@ -394,6 +397,7 @@ def stage_snapshot(
     feed_fingerprint: str | None = None,
     source_id: str | None = None,
     raw_url: str | None = None,
+    emitted_key: str | None = None,
 ) -> StagedResult:
     """Execute the full staging commit point: Tx1 -> S3 PUT (no open tx) -> Tx2."""
     assert_no_open_transaction(conn)
@@ -406,6 +410,7 @@ def stage_snapshot(
         set_phase2_pending=set_phase2_pending,
         source_id=source_id,
         raw_url=raw_url,
+        emitted_key=emitted_key,
     )
 
     assert_no_open_transaction(conn)
@@ -459,7 +464,8 @@ def get_staged_intent(
                 path,
                 state,
                 created_at,
-                written_at
+                written_at,
+                emitted_key
             FROM ops.staged_log
             WHERE staging_key = %s;
             """,
@@ -478,4 +484,5 @@ def get_staged_intent(
             state=row[5],
             created_at=row[6].astimezone(UTC),
             written_at=row[7].astimezone(UTC) if row[7] is not None else None,
+            emitted_key=str(row[8]) if row[8] is not None else None,
         )

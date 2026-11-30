@@ -1110,6 +1110,7 @@ class Processor:
             feed_fingerprint=fingerprint,
             source_id=publisher.id,
             raw_url=identity.normalized_url,
+            emitted_key=message.emitted_key,
         )
 
         effective_sqs = sqs_client if sqs_client is not None else self.sqs_client
@@ -1316,6 +1317,7 @@ class Processor:
                     set_phase2_pending=False,
                     source_id=publisher.id,
                     raw_url=existing_snapshot.raw_url,
+                    emitted_key=message.emitted_key,
                 )
             return ProcessResult(
                 status="filtered",
@@ -1702,6 +1704,7 @@ class Processor:
                     set_phase2_pending=False,
                     source_id=survivor_source_id,
                     raw_url=merged.raw_url,
+                    emitted_key=message.emitted_key,
                 )
                 staged_short_version = staged_short.version
                 staged_short_key = staged_short.staging_key
@@ -1833,6 +1836,7 @@ class Processor:
             set_phase2_pending=False,
             source_id=survivor_source_id,
             raw_url=merged.raw_url,
+            emitted_key=message.emitted_key,
         )
 
         record_page_extraction_outcome(

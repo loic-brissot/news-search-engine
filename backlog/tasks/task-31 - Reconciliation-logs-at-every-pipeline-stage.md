@@ -29,17 +29,17 @@ Reconciliation is per key and eventually consistent (section 5.1): no log can sh
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `emitted_log` (feed-poller, article-fetcher) is written as `emitted` in the same transaction as the writer `ctl` checkpoint before the SQS send, and marked `sent` on the broker ack
-- [ ] #2 `outcome_log` (processor) is written in the same transaction as the ops reason and quality counters
-- [ ] #3 `indexed_log` is written in the same transaction as the `serve.articles` upsert or skip
-- [ ] #4 `lake_applied_log` is written after each table commit, and missing rows are backfilled from that table snapshot watermark on restart (integration test)
-- [ ] #5 Replaying any stage writes no duplicate log row, and rows older than 7 days are deleted
+- [x] #1 `emitted_log` (feed-poller, article-fetcher) is written as `emitted` in the same transaction as the writer `ctl` checkpoint before the SQS send, and marked `sent` on the broker ack
+- [x] #2 `outcome_log` (processor) is written in the same transaction as the ops reason and quality counters
+- [x] #3 `indexed_log` is written in the same transaction as the `serve.articles` upsert or skip
+- [x] #4 `lake_applied_log` is written after each table commit, and missing rows are backfilled from that table snapshot watermark on restart (integration test)
+- [x] #5 Replaying any stage writes no duplicate log row, and rows older than 7 days are deleted
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

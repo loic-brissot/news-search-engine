@@ -222,7 +222,7 @@ class FakeRegistryConn:
                     ):
                         art["phase2_state"] = "pending"
                 elif "INSERT INTO ops.staged_log" in q:
-                    staging_key, article_id, version, hour, path = params
+                    staging_key, article_id, version, hour, path, emitted_key = params
                     conn.staged_log[staging_key] = {
                         "staging_key": staging_key,
                         "article_id": article_id,
@@ -230,6 +230,7 @@ class FakeRegistryConn:
                         "hour": hour,
                         "path": path,
                         "state": "intended",
+                        "emitted_key": emitted_key,
                     }
                 elif "SELECT inflight_staging_key FROM ctl.article_registry" in q:
                     maybe_art = conn.registry.get(params[0])

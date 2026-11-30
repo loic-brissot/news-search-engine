@@ -29,7 +29,9 @@ from nse.politeness import (
     host_from_url,
     normalize_host,
 )
+from nse.politeness.breaker import record_success_in_tx
 from nse.politeness.state import ensure_connection_idle
+from nse.reconciliation.logs import mark_emitted_sent, record_emitted_in_tx
 from nse.seeds import SeedConfig, load_seed_config
 from nse.staging.keys import coerce_utc_datetime
 from nse.urls.normalize import InvalidUrlError, normalize_url
@@ -785,6 +787,7 @@ class ArticleFetcher:
             ContentEncoding="gzip",
         )
 
+        emitted_key = compute_emitted_page_key(message.article_id, body_sha256)
         process_msg = ProcessMessage(
             kind="article_page",
             source_id=message.source_id,
@@ -797,11 +800,35 @@ class ArticleFetcher:
             content_type=cleaned_content_type,
             http_charset=http_charset,
             recheck=message.recheck,
-            emitted_key=compute_emitted_page_key(message.article_id, body_sha256),
+            emitted_key=emitted_key,
         )
-        sqs_client.send_message(
+
+        # Record ops.emitted_log ('emitted') atomically with ctl.host_state success checkpoint
+        # before any SQS send (§5.1).
+        ensure_connection_idle(conn)
+        with conn.transaction(), conn.cursor() as cur:
+            record_success_in_tx(cur, target_host, now=fetched_at)
+            record_emitted_in_tx(
+                cur,
+                emitted_key=emitted_key,
+                emitter="article_fetcher",
+                ingest_path="live",
+                source_id=message.source_id,
+                emitted_at=fetched_at,
+                article_id=message.article_id,
+                raw_url=message.raw_url,
+                bronze_pointer=bronze_pointer,
+            )
+
+        resp = sqs_client.send_message(
             QueueUrl=process_queue_url,
             MessageBody=process_msg.model_dump_json(),
+        )
+        sqs_message_id = resp.get("MessageId") if isinstance(resp, dict) else None
+        mark_emitted_sent(
+            conn,
+            emitted_key,
+            sqs_message_id=str(sqs_message_id) if sqs_message_id is not None else None,
         )
         sqs_client.delete_message(
             QueueUrl=fetch_queue_url,

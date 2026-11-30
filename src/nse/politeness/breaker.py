@@ -60,6 +60,38 @@ def parse_retry_after(
     return parsed_dt.astimezone(UTC)
 
 
+def record_success_in_tx(
+    cur: psycopg.Cursor[Any],
+    host_or_url: str,
+    *,
+    now: datetime | None = None,
+) -> HostState:
+    """Reset `consecutive_failures = 0` and clear any expired circuit breaker inside a tx."""
+    host, _, _ = resolve_host_and_path(host_or_url)
+    ref_now = resolve_utc_now(now)
+
+    ensure_host_state_row(cur, host, now=ref_now)
+    cur.execute(
+        f"""
+        UPDATE ctl.host_state
+        SET    consecutive_failures = 0,
+               breaker_open_until = CASE
+                   WHEN breaker_open_until IS NOT NULL AND breaker_open_until <= %(now)s
+                       THEN NULL
+                   ELSE breaker_open_until
+               END,
+               updated_at = %(now)s
+        WHERE  host = %(host)s
+        RETURNING {HOST_STATE_SELECT_COLUMNS};
+        """,
+        {"host": host, "now": ref_now},
+    )
+    row = cur.fetchone()
+    if row is None:
+        raise RuntimeError(f"Failed to record success for host {host!r}")
+    return row_to_host_state(row)
+
+
 def record_success(
     conn: psycopg.Connection[Any],
     host_or_url: str,
@@ -68,30 +100,8 @@ def record_success(
 ) -> HostState:
     """Reset `consecutive_failures = 0` and clear any expired circuit breaker for `host_or_url`."""
     ensure_connection_idle(conn)
-    host, _, _ = resolve_host_and_path(host_or_url)
-    ref_now = resolve_utc_now(now)
-
     with conn.transaction(), conn.cursor() as cur:
-        ensure_host_state_row(cur, host, now=ref_now)
-        cur.execute(
-            f"""
-            UPDATE ctl.host_state
-            SET    consecutive_failures = 0,
-                   breaker_open_until = CASE
-                       WHEN breaker_open_until IS NOT NULL AND breaker_open_until <= %(now)s
-                           THEN NULL
-                       ELSE breaker_open_until
-                   END,
-                   updated_at = %(now)s
-            WHERE  host = %(host)s
-            RETURNING {HOST_STATE_SELECT_COLUMNS};
-            """,
-            {"host": host, "now": ref_now},
-        )
-        row = cur.fetchone()
-    if row is None:
-        raise RuntimeError(f"Failed to record success for host {host!r}")
-    return row_to_host_state(row)
+        return record_success_in_tx(cur, host_or_url, now=now)
 
 
 def record_failure(

@@ -30,6 +30,7 @@ from nse.contracts.reasons import FilteredReason, InvalidReason, OutcomeKind
 from nse.db.quality import record_outcome_event
 from nse.local_stack import create_s3_client, create_sqs_client
 from nse.politeness import PolitenessClient
+from nse.reconciliation.logs import mark_emitted_sent, record_emitted_in_tx
 from nse.seeds import PublisherConfig, SeedConfig, load_seed_config
 from nse.staging.keys import coerce_utc_datetime
 from nse.staging.phase2_outbox import (
@@ -733,8 +734,9 @@ def _save_feed_poll_state(
     first_4xx_at: datetime | None,
     updated_at: datetime,
     seen_items: Sequence[ParsedFeedItem] = (),
+    emitted_messages: Sequence[ProcessMessage] = (),
 ) -> None:
-    """Atomically upsert `ctl.feed_poll_state` and any seen items in one short transaction."""
+    """Atomically upsert `ctl.feed_poll_state`, seen items, and `ops.emitted_log` in one tx."""
     with conn.transaction(), conn.cursor() as cur:
         cur.execute(
             """
@@ -814,6 +816,19 @@ def _save_feed_poll_state(
                     for item in seen_items
                 ],
             )
+
+        for msg in emitted_messages:
+            if msg.emitted_key is not None:
+                record_emitted_in_tx(
+                    cur,
+                    emitted_key=msg.emitted_key,
+                    emitter="feed_poller",
+                    ingest_path="live",
+                    source_id=source_id,
+                    emitted_at=updated_at,
+                    raw_url=msg.raw_url,
+                    bronze_pointer=msg.bronze_pointer,
+                )
 
 
 def disable_dead_feeds(
@@ -1343,13 +1358,14 @@ class FeedPoller:
 
         seen_fingerprints = load_feed_seen_items(conn, feed_url)
 
-        emitted_count = 0
+        pending_messages: list[ProcessMessage] = []
         skipped_unchanged = 0
         for item in parsed.items:
             if seen_fingerprints.get(item.item_key) == item.fingerprint:
                 skipped_unchanged += 1
                 continue
 
+            emitted_key = compute_emitted_key(feed_url, item.item_key, item.fingerprint)
             message = ProcessMessage(
                 kind="feed_item",
                 source_id=publisher.id,
@@ -1364,17 +1380,13 @@ class FeedPoller:
                 categories=item.categories,
                 feed_lang=parsed.feed_lang,
                 discovered_at=polled_at,
-                emitted_key=compute_emitted_key(feed_url, item.item_key, item.fingerprint),
+                emitted_key=emitted_key,
             )
-            sqs_client.send_message(
-                QueueUrl=queue_url,
-                MessageBody=message.model_dump_json(),
-            )
-            emitted_count += 1
+            pending_messages.append(message)
 
         next_interval_s = compute_next_poll_interval(
             current_interval_s,
-            has_new_items=emitted_count > 0,
+            has_new_items=len(pending_messages) > 0,
             failed=False,
         )
         next_poll_at = polled_at + timedelta(seconds=next_interval_s)
@@ -1394,7 +1406,23 @@ class FeedPoller:
             first_4xx_at=None,
             updated_at=polled_at,
             seen_items=parsed.items,
+            emitted_messages=pending_messages,
         )
+
+        emitted_count = 0
+        for message in pending_messages:
+            resp = sqs_client.send_message(
+                QueueUrl=queue_url,
+                MessageBody=message.model_dump_json(),
+            )
+            sqs_message_id = resp.get("MessageId") if isinstance(resp, dict) else None
+            if message.emitted_key is not None:
+                mark_emitted_sent(
+                    conn,
+                    message.emitted_key,
+                    sqs_message_id=str(sqs_message_id) if sqs_message_id is not None else None,
+                )
+            emitted_count += 1
 
         return FeedPollResult(
             feed_url=feed_url,

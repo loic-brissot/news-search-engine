@@ -815,7 +815,7 @@ class _FakePhase2Conn:
                     return
 
                 if "INSERT INTO ops.staged_log" in q:
-                    staging_key, article_id, version, hour, path = params
+                    staging_key, article_id, version, hour, path, emitted_key = params
                     conn.staged_log[staging_key] = {
                         "staging_key": staging_key,
                         "article_id": article_id,
@@ -823,6 +823,7 @@ class _FakePhase2Conn:
                         "hour": hour,
                         "path": path,
                         "state": "intended",
+                        "emitted_key": emitted_key,
                     }
                     return
 

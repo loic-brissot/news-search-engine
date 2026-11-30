@@ -184,6 +184,13 @@ class _InMemoryFetcherCursor:
                 }
             return
 
+        if "INSERT INTO OPS.EMITTED_LOG" in sql_norm:
+            self._one = None
+            return
+        if "UPDATE OPS.EMITTED_LOG" in sql_norm:
+            self._one = (params[2],) if params else None
+            return
+
         host = str(p["host"])
         row = self._db.hosts.get(host)
 
