@@ -428,3 +428,59 @@ def test_cli_dispatches_indexer_role(monkeypatch: pytest.MonkeyPatch) -> None:
     rc = cli_module.main(["indexer", "--once", "--max-messages", "5", "--wait-time", "0"])
     assert rc == 0
     assert captured == {"once": True, "max_messages": 5, "wait_time_seconds": 0}
+
+
+def test_upsert_article_preserves_initial_indexed_at() -> None:
+    """Phase 2 / re-check updates must not overwrite the first-indexed timestamp."""
+    from datetime import UTC, datetime
+
+    from nse.workers.indexer import upsert_serve_article
+
+    executed_sql: list[str] = []
+
+    class _FakeCur:
+        rowcount = 1
+
+        def execute(self, sql: str, params: object = None) -> None:
+            executed_sql.append(sql)
+
+    upsert_serve_article(
+        _FakeCur(),  # type: ignore[arg-type]
+        article_id="a" * 64,
+        published_day=datetime(2026, 11, 30, tzinfo=UTC).date(),
+        version=2,
+        schema_version=1,
+        raw_url="https://example.com/news/1",
+        canonical_url=None,
+        url_host="example.com",
+        source_id="bbc-news",
+        feed_guid=None,
+        categories=[],
+        lang="en",
+        lang_confidence=0.99,
+        lang_source="detected",
+        title="Example",
+        summary=None,
+        summary_source="none",
+        published_at=datetime(2026, 11, 30, 12, 0, tzinfo=UTC),
+        published_at_source="rss",
+        updated_at=None,
+        first_seen_at=datetime(2026, 11, 30, 12, 1, tzinfo=UTC),
+        fetched_at=datetime(2026, 11, 30, 13, 0, tzinfo=UTC),
+        staged_at=datetime(2026, 11, 30, 13, 0, tzinfo=UTC),
+        content_hash="b" * 64,
+        content_quality=3,
+        tdm_reserved=False,
+        ingest_path="live",
+        bronze_pointer="s3://bronze/obj.gz",
+        feed_bronze_pointer=None,
+        embedding_literal="[0.0]",
+        embedding_model="intfloat/multilingual-e5-small",
+        embedding_input="Example",
+        ts_config="english",
+        body_text="Example body",
+        pipeline_version="3.0.0",
+    )
+    upsert_sql = next(sql for sql in executed_sql if "ON CONFLICT" in sql)
+    assert "indexed_at = serve.articles.indexed_at" in upsert_sql
+    assert "indexed_at = now()" not in upsert_sql

@@ -9,7 +9,7 @@ Executive summary:
 - Serves a REST API for agents (API keys) and a minimal web UI (Basic auth), plus `/v1/stats` for pipeline observability.
 - The accent is on the data layer: stable article identity across ingestion phases, an idempotent pipeline with one commit point, explicit error routing, layer-to-layer reconciliation, an Iceberg lakehouse with per-table idempotent, resumable commits and maintenance, and retention and takedown by design.
 
-Status: **M2 (`v2.0.0`) — Full live path with Phase 2 enrichment on AWS** (79 publishers / 165 feeds, polite `article-fetcher`, Phase 2 outbox, HTML extraction, language ID, and validation routing via `make deploy && make tunnel`). Documentation:
+Status: **M3 (`v3.0.0`) — Data hygiene, reconciliation, takedown, lake maintenance, `/v1/stats`, and CloudWatch alarms on AWS** (hourly tie-outs `T1`–`T4`, daily Iceberg compaction/`VACUUM`, Postgres retention & rebuild/restore, URL/host takedown, and `NewsSearchEngine` alarms via `make deploy && make tunnel`). Documentation:
 - [Tier 1 architecture](docs/architecture.md), what gets built;
 - [next steps](docs/architecture-next-steps.md);
 - [production candidates](docs/architecture-production.md);

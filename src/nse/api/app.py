@@ -188,6 +188,7 @@ def create_app(
     @app.get("/v1/stats", response_model=StatsResponse)
     def stats(
         authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+        freshness_window_hours: Annotated[int, Query(ge=1, le=24)] = 24,
     ) -> StatsResponse:
         """Return D18 observability stats behind Bearer API key auth."""
         token = _extract_bearer_token(authorization)
@@ -206,7 +207,12 @@ def create_app(
                     detail="Invalid or revoked Bearer API key.",
                     headers=_UNAUTHORIZED_HEADERS,
                 )
-            return collect_stats(conn, sqs_client=sqs_client, settings=cfg)
+            return collect_stats(
+                conn,
+                sqs_client=sqs_client,
+                settings=cfg,
+                freshness_window_hours=freshness_window_hours,
+            )
 
     return app
 

@@ -8,6 +8,18 @@ as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning--releases).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-11-30
+
+### Added
+- Reconciliation logs (`ops.emitted_log`, `ops.indexed_log`, `ops.lake_applied_log`) at every pipeline stage (#34)
+- Hourly tie-outs `T1`–`T4` with automatic `T2` serving replay and `ops.tieout_results` persistence (#35)
+- Lake crash-replay safety (per-table watermarks, `lake_applied_log` backfill) and manual `nse-admin lake replay --hour` (#36)
+- Daily lake maintenance at 03:05 UTC: partition compaction, Iceberg retention deletes, Athena `VACUUM`, `ops.lake_health` metrics, and daily `ctl` dump to S3 (#37)
+- Postgres retention (`serve.articles` weekly `DROP PARTITION`, `ctl` > 90d cleanup, `ops` > 7d cleanup) and `nse-admin serve rebuild` / `nse-admin ctl restore` (#38)
+- Takedown by URL or host (`ctl.blocklist`, tombstones across `serve` and `silver`, bronze/quarantine/staging S3 deletion, and `blocked` filtering on replay) (#39)
+- Quality counters (`ops.quality_counts`) and authenticated `GET /v1/stats` observability endpoint (#40)
+- CloudWatch custom metrics (`NewsSearchEngine`), Tier 1 alarms, and freshness/queue-age `make smoke` checks (#41)
+
 ## [2.0.0] - 2026-11-30
 
 ### Added
@@ -50,7 +62,8 @@ as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning--releases).
 - Hourly PyIceberg lake committer with per-table `nse.staging_watermark` snapshots, `lake_gap` guard, and embedded staging-intent sweeper (#13)
 - Full M0 local Compose stack (`make dev`), end-to-end vertical-slice integration test, and `v0.0.0` release (#14)
 
-[Unreleased]: https://github.com/loic-brissot/news-search-engine/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/loic-brissot/news-search-engine/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v0.0.0...v1.0.0
 [0.0.0]: https://github.com/loic-brissot/news-search-engine/releases/tag/v0.0.0

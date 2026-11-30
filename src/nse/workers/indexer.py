@@ -251,7 +251,7 @@ def upsert_serve_article(
             first_seen_at = EXCLUDED.first_seen_at,
             fetched_at = EXCLUDED.fetched_at,
             staged_at = EXCLUDED.staged_at,
-            indexed_at = now(),
+            indexed_at = serve.articles.indexed_at,
             content_hash = EXCLUDED.content_hash,
             content_quality = EXCLUDED.content_quality,
             tdm_reserved = EXCLUDED.tdm_reserved,

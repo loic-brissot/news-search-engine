@@ -699,16 +699,20 @@ def collect_stats(
     sqs_client: Any | None = None,
     settings: Settings | None = None,
     now: datetime | None = None,
+    freshness_window_hours: int = 24,
 ) -> StatsResponse:
     """Collect all D18 observability metrics for `GET /v1/stats`."""
+    if freshness_window_hours < 1 or freshness_window_hours > 24:
+        raise ValueError("freshness_window_hours must be between 1 and 24")
     cfg = settings or get_settings()
     ref_now = coerce_utc_datetime(now, field_name="now") if now is not None else datetime.now(UTC)
     window_start_24h = ref_now - timedelta(hours=24)
+    freshness_window_start = ref_now - timedelta(hours=freshness_window_hours)
     ref_day = ref_now.date()
     reasons_since_day = ref_day - timedelta(days=1)
 
     with conn.transaction(), conn.cursor() as cur:
-        freshness = _collect_freshness(cur, window_start=window_start_24h)
+        freshness = _collect_freshness(cur, window_start=freshness_window_start)
         volumes = _collect_volumes(cur)
         reasons = _collect_reasons(cur, since_day=reasons_since_day)
         lake = _collect_lake(cur)

@@ -726,6 +726,41 @@ def test_smoke_probe_waits_for_compose_health_after_healthz() -> None:
     assert 'get("api", {}).get("Health", "").lower() == "healthy"' in probe_src
 
 
+def test_smoke_probe_compacts_large_stats_and_search_payloads() -> None:
+    probe_src = smoke_mod._build_remote_probe_python()
+    assert "_compact_stats_payload" in probe_src
+    assert "_compact_search_payload" in probe_src
+    assert "_compact_compose_raw" in probe_src
+
+    # Execute the compaction helpers from the generated probe script against oversized payloads
+    namespace: dict[str, object] = {"json": json}
+    helper_block = probe_src[
+        probe_src.index("def _parse_ps(raw):") : probe_src.index("ps_proc = run_cmd")
+    ]
+    compact_block = probe_src[
+        probe_src.index("def _compact_compose_raw(raw):") : probe_src.index("print(json.dumps({")
+    ]
+    exec(helper_block + "\n" + compact_block, namespace)
+
+    large_stats = {
+        "freshness": {
+            "sample_size": 100,
+            "discovery_lag_p95_seconds": 420.0,
+            "pipeline_lag_p95_seconds": 12.5,
+        },
+        "publishers": [{"id": f"pub-{i}", "name": "x" * 200} for i in range(100)],
+        "feeds": [{"url": f"https://example.com/{i}", "status": "ok"} for i in range(200)],
+    }
+    assert len(json.dumps(large_stats)) > 24000
+    compacted_stats = namespace["_compact_stats_payload"](large_stats)  # type: ignore[operator]
+    assert compacted_stats == {"freshness": large_stats["freshness"]}
+    assert len(json.dumps(compacted_stats)) < 500
+
+    large_search = {"results": [{"title": "x" * 5000} for _ in range(10)]}
+    compacted_search = namespace["_compact_search_payload"](large_search)  # type: ignore[operator]
+    assert compacted_search == {"results": [{} for _ in range(10)]}
+
+
 def test_cli_configures_logging_when_unconfigured(monkeypatch: pytest.MonkeyPatch) -> None:
     import logging
 

@@ -422,22 +422,48 @@ stats_status = 0
 stats_payload = None
 stats_error = None
 if api_key:
-    stats_status, stats_payload, stats_error = call_api("/v1/stats", api_key)
+    stats_status, stats_payload, stats_error = call_api(
+        "/v1/stats?freshness_window_hours=1", api_key
+    )
 else:
     stats_error = "No smoke API key available for /v1/stats."
+
+def _compact_compose_raw(raw):
+    rows = _parse_ps(raw)
+    return json.dumps([
+        {
+            "Service": r.get("Service"),
+            "State": r.get("State"),
+            "Health": r.get("Health"),
+        }
+        for r in rows
+    ])
+
+
+def _compact_search_payload(payload):
+    if isinstance(payload, dict) and isinstance(payload.get("results"), list):
+        return {"results": [{} for _ in payload["results"]]}
+    return payload
+
+
+def _compact_stats_payload(payload):
+    if isinstance(payload, dict) and isinstance(payload.get("freshness"), dict):
+        return {"freshness": payload["freshness"]}
+    return payload
+
 
 print(json.dumps({
     "compose_ps_returncode": ps_proc.returncode,
     "compose_ps_stderr": ps_proc.stderr.strip(),
-    "compose_ps_raw": compose_raw,
+    "compose_ps_raw": _compact_compose_raw(compose_raw),
     "healthz_status": healthz_status,
     "healthz_payload": healthz_payload,
     "healthz_error": healthz_error,
     "search_status": search_status,
-    "search_payload": search_payload,
+    "search_payload": _compact_search_payload(search_payload),
     "search_error": search_error,
     "stats_status": stats_status,
-    "stats_payload": stats_payload,
+    "stats_payload": _compact_stats_payload(stats_payload),
     "stats_error": stats_error,
 }))
 """.strip()

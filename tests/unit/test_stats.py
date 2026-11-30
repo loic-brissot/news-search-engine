@@ -344,3 +344,23 @@ def test_v1_stats_requires_bearer_api_key_and_returns_schema(
     parsed = StatsResponse.model_validate(resp_ok.json())
     assert parsed.volumes.total_articles == 0
     assert len(parsed.queues) == 8
+
+    # 4. Custom freshness_window_hours=1 is accepted, out-of-range -> 422.
+    empty_stats_conn_1h = _StubStatsConnection(
+        fetchone_results=[
+            (0, None, None, None, None),
+            (0, 0, 0, 0),
+        ],
+        fetchall_results=[[], [], [], [], [], []],
+    )
+    monkeypatch.setattr(psycopg, "connect", lambda _url: empty_stats_conn_1h)
+    resp_1h = client.get(
+        "/v1/stats?freshness_window_hours=1",
+        headers={"Authorization": "Bearer nse_valid_test_token"},
+    )
+    assert resp_1h.status_code == 200
+    resp_invalid_win = client.get(
+        "/v1/stats?freshness_window_hours=0",
+        headers={"Authorization": "Bearer nse_valid_test_token"},
+    )
+    assert resp_invalid_win.status_code == 422
