@@ -27,17 +27,17 @@ Freshness SLO: p95 under 15 minutes from feed update to searchable (section 2.2)
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The interval is multiplied by 0.5 on new items and 1.5 otherwise, bounded to 2 to 10 minutes (unit tests)
-- [ ] #2 A failing feed backs off to 60 minutes and is flagged stale
-- [ ] #3 Unparsable XML is written to quarantine `quarantine/v1/host={host}/dt=…/` with a reason code
-- [ ] #4 A daily job disables feeds that returned 4xx for 7 days
-- [ ] #5 Feed polling respects robots.txt and the host circuit breaker
+- [x] #1 The interval is multiplied by 0.5 on new items and 1.5 otherwise, bounded to 2 to 10 minutes (unit tests)
+- [x] #2 A failing feed backs off to 60 minutes and is flagged stale
+- [x] #3 Unparsable XML is written to quarantine `quarantine/v1/host={host}/dt=…/` with a reason code
+- [x] #4 A daily job disables feeds that returned 4xx for 7 days
+- [x] #5 Feed polling respects robots.txt and the host circuit breaker
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

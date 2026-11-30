@@ -1,4 +1,4 @@
-"""RSS/Atom feed poller with conditional GET, bronze archival, and SQS emission (D2, D5, D8, D9)."""
+"""RSS/Atom feed poller with adaptive scheduling, politeness, and quarantine (D2, D5, D8, D9)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,9 @@ import psycopg
 
 from nse.config import Settings, get_settings
 from nse.contracts.messages import ProcessMessage
+from nse.contracts.reasons import InvalidReason, OutcomeKind
 from nse.local_stack import create_s3_client, create_sqs_client
+from nse.politeness import PolitenessClient
 from nse.seeds import PublisherConfig, SeedConfig, load_seed_config
 from nse.staging.keys import coerce_utc_datetime
 from nse.urls.normalize import InvalidUrlError, extract_url_host, normalize_url
@@ -36,6 +38,16 @@ logger = logging.getLogger(__name__)
 type BronzeKind = Literal["feed", "article"]
 
 BRONZE_KEY_PREFIX = "bronze/v1"
+QUARANTINE_KEY_PREFIX = "quarantine/v1"
+MIN_POLL_INTERVAL_SECONDS = 120
+MAX_POLL_INTERVAL_SECONDS = 600
+DEFAULT_POLL_INTERVAL_SECONDS = 300
+FAILING_POLL_INTERVAL_SECONDS = 3600
+DEAD_FEED_4XX_AGE = timedelta(days=7)
+DEAD_FEED_DISABLED_REASON = "http_4xx_7d"
+DEFAULT_HEALTH_CHECK_INTERVAL = timedelta(hours=24)
+DEFAULT_LOOP_TICK_SECONDS = 60
+
 _VALID_BRONZE_KINDS: frozenset[str] = frozenset({"feed", "article"})
 _LANG_PRIMARY_RE = re.compile(r"^[a-z]{2,8}$")
 _FEED_ACCEPT_HEADER = (
@@ -66,13 +78,32 @@ _BLOCK_TAGS: frozenset[str] = frozenset(
 )
 _IGNORED_TAGS: frozenset[str] = frozenset({"script", "style"})
 
+_FEED_POLL_STATE_COLUMNS = """
+    feed_url,
+    source_id,
+    etag,
+    last_modified,
+    last_body_sha256,
+    last_polled_at,
+    last_http_status,
+    next_poll_at,
+    poll_interval_s,
+    consecutive_failures,
+    updated_at,
+    is_stale,
+    first_4xx_at,
+    disabled,
+    disabled_at,
+    disabled_reason
+"""
+
 
 class FeedParseError(ValueError):
     """Raised when feed bytes cannot be parsed as a valid RSS or Atom feed."""
 
 
 class S3PutObjectClient(Protocol):
-    """Minimal S3 client interface required for bronze object uploads."""
+    """Minimal S3 client interface required for bronze and quarantine object uploads."""
 
     def put_object(
         self,
@@ -81,7 +112,7 @@ class S3PutObjectClient(Protocol):
         Key: str,
         Body: bytes,
         ContentType: str,
-        ContentEncoding: str,
+        ContentEncoding: str = ...,
     ) -> Any: ...
 
 
@@ -233,6 +264,25 @@ def _extract_entry_categories(entry: dict[str, Any]) -> list[str]:
     return categories
 
 
+def _normalize_storage_host(host: str, *, label: str) -> str:
+    normalized_host = host.strip().lower().rstrip(".")
+    if (
+        not normalized_host
+        or "://" in normalized_host
+        or "/" in normalized_host
+        or any(ch.isspace() for ch in normalized_host)
+    ):
+        raise ValueError(f"Invalid {label} host {host!r}")
+    return normalized_host
+
+
+def _normalize_storage_sha256(body_sha256: str) -> str:
+    normalized_sha = body_sha256.strip().lower()
+    if not normalized_sha or "/" in normalized_sha or any(ch.isspace() for ch in normalized_sha):
+        raise ValueError(f"Invalid body_sha256 {body_sha256!r}")
+    return normalized_sha
+
+
 def build_bronze_key(
     kind: BronzeKind,
     host: str,
@@ -246,19 +296,8 @@ def build_bronze_key(
     if kind not in _VALID_BRONZE_KINDS:
         raise ValueError(f"Invalid bronze kind {kind!r}; expected 'feed' or 'article'")
 
-    normalized_host = host.strip().lower().rstrip(".")
-    if (
-        not normalized_host
-        or "://" in normalized_host
-        or "/" in normalized_host
-        or any(ch.isspace() for ch in normalized_host)
-    ):
-        raise ValueError(f"Invalid bronze host {host!r}")
-
-    normalized_sha = body_sha256.strip().lower()
-    if not normalized_sha or "/" in normalized_sha or any(ch.isspace() for ch in normalized_sha):
-        raise ValueError(f"Invalid body_sha256 {body_sha256!r}")
-
+    normalized_host = _normalize_storage_host(host, label="bronze")
+    normalized_sha = _normalize_storage_sha256(body_sha256)
     fetched_utc = coerce_utc_datetime(fetched_at, field_name="fetched_at")
     dt_str = fetched_utc.strftime("%Y-%m-%d")
     return f"{BRONZE_KEY_PREFIX}/kind={kind}/host={normalized_host}/dt={dt_str}/{normalized_sha}.gz"
@@ -273,6 +312,109 @@ def build_bronze_pointer(bucket: str, bronze_key: str) -> str:
     if not cleaned_key:
         raise ValueError("bronze_key must be a non-empty string")
     return f"s3://{cleaned_bucket}/{cleaned_key}"
+
+
+def build_quarantine_key(
+    host: str,
+    quarantined_at: datetime,
+    body_sha256: str,
+) -> str:
+    """Build the quarantine S3 key for an invalid feed (§4.4, D8).
+
+    Format: `quarantine/v1/host={host}/dt={YYYY-MM-DD}/{sha256}.json`
+    """
+    normalized_host = _normalize_storage_host(host, label="quarantine")
+    normalized_sha = _normalize_storage_sha256(body_sha256)
+    quarantined_utc = coerce_utc_datetime(quarantined_at, field_name="quarantined_at")
+    dt_str = quarantined_utc.strftime("%Y-%m-%d")
+    return f"{QUARANTINE_KEY_PREFIX}/host={normalized_host}/dt={dt_str}/{normalized_sha}.json"
+
+
+def build_quarantine_pointer(bucket: str, quarantine_key: str) -> str:
+    """Build the canonical `s3://{bucket}/{key}` quarantine pointer URI."""
+    cleaned_bucket = bucket.strip()
+    cleaned_key = quarantine_key.strip().lstrip("/")
+    if not cleaned_bucket:
+        raise ValueError("bucket must be a non-empty string")
+    if not cleaned_key:
+        raise ValueError("quarantine_key must be a non-empty string")
+    return f"s3://{cleaned_bucket}/{cleaned_key}"
+
+
+def build_feed_quarantine_payload(
+    *,
+    reason: InvalidReason,
+    bronze_pointer: str,
+    feed_url: str,
+    publisher_id: str,
+    host: str,
+    error: str,
+    quarantined_at: datetime,
+    body_sha256: str,
+) -> dict[str, Any]:
+    """Build the structured JSON envelope written to S3 quarantine for unparsable feeds."""
+    quarantined_utc = coerce_utc_datetime(quarantined_at, field_name="quarantined_at")
+    return {
+        "schema_version": 1,
+        "kind": "feed",
+        "outcome": OutcomeKind.INVALID.value,
+        "reason": reason.value,
+        "bronze_pointer": bronze_pointer,
+        "feed_url": feed_url,
+        "publisher_id": publisher_id,
+        "host": host,
+        "body_sha256": body_sha256,
+        "error": error,
+        "quarantined_at": quarantined_utc.isoformat(),
+    }
+
+
+def compute_next_poll_interval(
+    current_interval_s: int,
+    *,
+    has_new_items: bool,
+    failed: bool = False,
+    min_interval_s: int = MIN_POLL_INTERVAL_SECONDS,
+    max_interval_s: int = MAX_POLL_INTERVAL_SECONDS,
+    failure_interval_s: int = FAILING_POLL_INTERVAL_SECONDS,
+) -> int:
+    """Compute the adaptive next poll interval in seconds (D5, §2.2).
+
+    - Failing poll: backs off to `failure_interval_s` (3600s = 60 minutes).
+    - Healthy poll with new items: `clamp(round(current * 0.5), 120, 600)`.
+    - Healthy poll without new items (304 / unchanged): `clamp(round(current * 1.5), 120, 600)`.
+    """
+    if min_interval_s < 1 or max_interval_s < min_interval_s:
+        raise ValueError(f"Invalid interval bounds: min={min_interval_s!r}, max={max_interval_s!r}")
+    if failure_interval_s < 1:
+        raise ValueError(f"failure_interval_s must be >= 1, got {failure_interval_s!r}")
+
+    if failed:
+        return failure_interval_s
+
+    factor = 0.5 if has_new_items else 1.5
+    scaled = round(current_interval_s * factor)
+    return max(min_interval_s, min(max_interval_s, scaled))
+
+
+def is_4xx_dead_status(status_code: int | None) -> bool:
+    """Return True for HTTP 4xx errors that trigger 7-day dead-feed disabling (excludes 429)."""
+    return status_code is not None and 400 <= status_code < 500 and status_code != 429
+
+
+def compute_next_first_4xx_at(
+    previous_first_4xx_at: datetime | None,
+    *,
+    status_code: int | None,
+    polled_at: datetime,
+    is_http_success: bool,
+) -> datetime | None:
+    """Compute the updated `first_4xx_at` streak timestamp for a feed poll outcome."""
+    if is_http_success:
+        return None
+    if is_4xx_dead_status(status_code):
+        return previous_first_4xx_at if previous_first_4xx_at is not None else polled_at
+    return previous_first_4xx_at
 
 
 def compute_item_fingerprint(
@@ -335,7 +477,7 @@ class ParsedFeed:
 
 @dataclass(frozen=True, slots=True)
 class FeedPollState:
-    """Persisted per-feed conditional GET state from `ctl.feed_poll_state`."""
+    """Persisted per-feed conditional GET and health state from `ctl.feed_poll_state`."""
 
     feed_url: str
     source_id: str
@@ -348,6 +490,16 @@ class FeedPollState:
     poll_interval_s: int
     consecutive_failures: int
     updated_at: datetime
+    is_stale: bool = False
+    first_4xx_at: datetime | None = None
+    disabled: bool = False
+    disabled_at: datetime | None = None
+    disabled_reason: str | None = None
+
+    @property
+    def poll_interval_seconds(self) -> int:
+        """Return `poll_interval_s` using the migration `0008_feed_health` column name."""
+        return self.poll_interval_s
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,11 +518,38 @@ class FeedPollResult:
     emitted: int = 0
     skipped_unchanged: int = 0
     error: str | None = None
+    poll_interval_seconds: int | None = None
+    next_poll_at: datetime | None = None
+    is_stale: bool = False
+    skipped_disabled: bool = False
+    skipped_robots: bool = False
+    skipped_breaker: bool = False
+    quarantine_key: str | None = None
+    quarantine_pointer: str | None = None
 
     @property
     def ok(self) -> bool:
         """Return whether the feed poll completed without error."""
         return self.error is None
+
+
+def is_feed_due(
+    state: FeedPollState | None,
+    *,
+    now: datetime,
+    force: bool = False,
+) -> bool:
+    """Return True if an enabled feed is due to be polled at `now`."""
+    now_utc = coerce_utc_datetime(now, field_name="now")
+    if state is None:
+        return True
+    if state.disabled:
+        return False
+    if force:
+        return True
+    if state.next_poll_at is None:
+        return True
+    return state.next_poll_at <= now_utc
 
 
 def parse_feed_bytes(raw_bytes: bytes, *, feed_url: str) -> ParsedFeed:
@@ -446,34 +625,7 @@ def _ensure_connection_idle(conn: psycopg.Connection[Any]) -> None:
         )
 
 
-def load_feed_poll_state(
-    conn: psycopg.Connection[Any],
-    feed_url: str,
-) -> FeedPollState | None:
-    """Load persisted poll state for `feed_url`, or return None if never polled."""
-    with conn.transaction(), conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT
-                feed_url,
-                source_id,
-                etag,
-                last_modified,
-                last_body_sha256,
-                last_polled_at,
-                last_http_status,
-                next_poll_at,
-                poll_interval_s,
-                consecutive_failures,
-                updated_at
-            FROM ctl.feed_poll_state
-            WHERE feed_url = %s;
-            """,
-            (feed_url,),
-        )
-        row = cur.fetchone()
-    if row is None:
-        return None
+def _row_to_feed_poll_state(row: tuple[Any, ...]) -> FeedPollState:
     return FeedPollState(
         feed_url=str(row[0]),
         source_id=str(row[1]),
@@ -486,7 +638,64 @@ def load_feed_poll_state(
         poll_interval_s=int(row[8]),
         consecutive_failures=int(row[9]),
         updated_at=row[10],
+        is_stale=bool(row[11]) if len(row) > 11 else False,
+        first_4xx_at=row[12] if len(row) > 12 else None,
+        disabled=bool(row[13]) if len(row) > 13 else False,
+        disabled_at=row[14] if len(row) > 14 else None,
+        disabled_reason=str(row[15]) if (len(row) > 15 and row[15] is not None) else None,
     )
+
+
+def load_feed_poll_state(
+    conn: psycopg.Connection[Any],
+    feed_url: str,
+) -> FeedPollState | None:
+    """Load persisted poll state for `feed_url`, or return None if never polled."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT
+                {_FEED_POLL_STATE_COLUMNS}
+            FROM ctl.feed_poll_state
+            WHERE feed_url = %s;
+            """,
+            (feed_url,),
+        )
+        row = cur.fetchone()
+    if row is None:
+        return None
+    return _row_to_feed_poll_state(row)
+
+
+def load_all_feed_poll_states(
+    conn: psycopg.Connection[Any],
+    feed_urls: Sequence[str] | None = None,
+) -> dict[str, FeedPollState]:
+    """Load persisted `ctl.feed_poll_state` rows keyed by `feed_url`."""
+    if feed_urls is not None and len(feed_urls) == 0:
+        return {}
+
+    with conn.transaction(), conn.cursor() as cur:
+        if feed_urls is None:
+            cur.execute(
+                f"""
+                SELECT
+                    {_FEED_POLL_STATE_COLUMNS}
+                FROM ctl.feed_poll_state;
+                """
+            )
+        else:
+            cur.execute(
+                f"""
+                SELECT
+                    {_FEED_POLL_STATE_COLUMNS}
+                FROM ctl.feed_poll_state
+                WHERE feed_url = ANY(%s);
+                """,
+                (list(feed_urls),),
+            )
+        rows = cur.fetchall()
+    return {str(row[0]): _row_to_feed_poll_state(row) for row in rows}
 
 
 def load_feed_seen_items(
@@ -514,11 +723,14 @@ def _save_feed_poll_state(
     etag: str | None,
     last_modified: str | None,
     last_body_sha256: str | None,
-    last_polled_at: datetime,
+    last_polled_at: datetime | None,
     last_http_status: int | None,
     next_poll_at: datetime,
     poll_interval_s: int,
     consecutive_failures: int,
+    is_stale: bool,
+    first_4xx_at: datetime | None,
+    updated_at: datetime,
     seen_items: Sequence[ParsedFeedItem] = (),
 ) -> None:
     """Atomically upsert `ctl.feed_poll_state` and any seen items in one short transaction."""
@@ -535,10 +747,13 @@ def _save_feed_poll_state(
                 last_http_status,
                 next_poll_at,
                 poll_interval_s,
+                poll_interval_seconds,
                 consecutive_failures,
+                is_stale,
+                first_4xx_at,
                 updated_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (feed_url) DO UPDATE SET
                 source_id = EXCLUDED.source_id,
                 etag = EXCLUDED.etag,
@@ -548,7 +763,10 @@ def _save_feed_poll_state(
                 last_http_status = EXCLUDED.last_http_status,
                 next_poll_at = EXCLUDED.next_poll_at,
                 poll_interval_s = EXCLUDED.poll_interval_s,
+                poll_interval_seconds = EXCLUDED.poll_interval_seconds,
                 consecutive_failures = EXCLUDED.consecutive_failures,
+                is_stale = EXCLUDED.is_stale,
+                first_4xx_at = EXCLUDED.first_4xx_at,
                 updated_at = EXCLUDED.updated_at;
             """,
             (
@@ -561,8 +779,11 @@ def _save_feed_poll_state(
                 last_http_status,
                 next_poll_at,
                 poll_interval_s,
+                poll_interval_s,
                 consecutive_failures,
-                last_polled_at,
+                is_stale,
+                first_4xx_at,
+                updated_at,
             ),
         )
 
@@ -586,22 +807,66 @@ def _save_feed_poll_state(
                         feed_url,
                         item.item_key,
                         item.fingerprint,
-                        last_polled_at,
-                        last_polled_at,
+                        updated_at,
+                        updated_at,
                     )
                     for item in seen_items
                 ],
             )
 
 
+def disable_dead_feeds(
+    conn: psycopg.Connection[Any],
+    *,
+    now: datetime | None = None,
+    min_4xx_age: timedelta = DEAD_FEED_4XX_AGE,
+    reason: str = DEAD_FEED_DISABLED_REASON,
+) -> list[str]:
+    """Disable enabled feeds whose consecutive 4xx streak has lasted at least `min_4xx_age` (§6)."""
+    _ensure_connection_idle(conn)
+    if min_4xx_age < timedelta(0):
+        raise ValueError(f"min_4xx_age must be >= 0, got {min_4xx_age!r}")
+
+    ref_now = coerce_utc_datetime(now, field_name="now") if now is not None else datetime.now(UTC)
+    cutoff = ref_now - min_4xx_age
+
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE ctl.feed_poll_state
+            SET    disabled = TRUE,
+                   disabled_at = %s,
+                   disabled_reason = %s,
+                   updated_at = %s
+            WHERE  disabled = FALSE
+              AND  first_4xx_at IS NOT NULL
+              AND  first_4xx_at <= %s
+            RETURNING feed_url;
+            """,
+            (ref_now, reason, ref_now, cutoff),
+        )
+        disabled_urls = sorted(str(row[0]) for row in cur.fetchall())
+
+    if disabled_urls:
+        logger.warning(
+            "Disabled %d dead feed(s) (reason=%s, cutoff=%s): %s",
+            len(disabled_urls),
+            reason,
+            cutoff.isoformat(),
+            ", ".join(disabled_urls),
+        )
+    return disabled_urls
+
+
 class FeedPoller:
-    """Polls curated RSS/Atom feeds with conditional GET, bronze archival, and SQS emission."""
+    """Polls curated RSS/Atom feeds with adaptive intervals, politeness, and quarantine."""
 
     def __init__(
         self,
         settings: Settings | None = None,
         *,
         http_client: httpx.Client | None = None,
+        politeness_client: PolitenessClient | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self._owns_http_client = http_client is None
@@ -613,9 +878,17 @@ class FeedPoller:
                 follow_redirects=True,
             )
         )
+        self._owns_politeness_client = politeness_client is None
+        self._politeness = (
+            politeness_client
+            if politeness_client is not None
+            else PolitenessClient(self.settings, http_client=self._http_client)
+        )
 
     def close(self) -> None:
         """Close the underlying HTTP client if owned by this poller."""
+        if self._owns_politeness_client:
+            self._politeness.close()
         if self._owns_http_client:
             self._http_client.close()
 
@@ -640,6 +913,7 @@ class FeedPoller:
         feed_url: str,
         queue_url: str,
         bronze_bucket: str,
+        quarantine_bucket: str | None = None,
         now: datetime | None = None,
     ) -> FeedPollResult:
         """Poll a single feed, archiving changed bodies to bronze and emitting new/changed items."""
@@ -647,12 +921,103 @@ class FeedPoller:
         polled_at = (
             coerce_utc_datetime(now, field_name="now") if now is not None else datetime.now(UTC)
         )
+        target_quarantine_bucket = (
+            quarantine_bucket if quarantine_bucket is not None else self.settings.quarantine_bucket
+        )
 
         state = load_feed_poll_state(conn, feed_url)
-        poll_interval_s = (
+        current_interval_s = (
             state.poll_interval_s if state is not None else self.settings.feed_poll_interval_seconds
         )
-        next_poll_at = polled_at + timedelta(seconds=poll_interval_s)
+
+        if state is not None and state.disabled:
+            return FeedPollResult(
+                feed_url=feed_url,
+                source_id=publisher.id,
+                http_status=None,
+                poll_interval_seconds=current_interval_s,
+                next_poll_at=state.next_poll_at,
+                is_stale=state.is_stale,
+                skipped_disabled=True,
+            )
+
+        host_state = self._politeness.load_host_state(conn, feed_url)
+        if (
+            host_state is not None
+            and host_state.breaker_open_until is not None
+            and host_state.breaker_open_until > polled_at
+        ):
+            existing_next = (
+                state.next_poll_at
+                if (state is not None and state.next_poll_at is not None)
+                else polled_at
+            )
+            pushed_next_poll_at = max(existing_next, host_state.breaker_open_until)
+            _save_feed_poll_state(
+                conn,
+                feed_url=feed_url,
+                source_id=publisher.id,
+                etag=state.etag if state is not None else None,
+                last_modified=state.last_modified if state is not None else None,
+                last_body_sha256=state.last_body_sha256 if state is not None else None,
+                last_polled_at=state.last_polled_at if state is not None else None,
+                last_http_status=state.last_http_status if state is not None else None,
+                next_poll_at=pushed_next_poll_at,
+                poll_interval_s=current_interval_s,
+                consecutive_failures=state.consecutive_failures if state is not None else 0,
+                is_stale=state.is_stale if state is not None else False,
+                first_4xx_at=state.first_4xx_at if state is not None else None,
+                updated_at=polled_at,
+            )
+            logger.warning(
+                "Skipping feed %s because host circuit breaker is open until %s",
+                feed_url,
+                host_state.breaker_open_until.isoformat(),
+            )
+            return FeedPollResult(
+                feed_url=feed_url,
+                source_id=publisher.id,
+                http_status=None,
+                poll_interval_seconds=current_interval_s,
+                next_poll_at=pushed_next_poll_at,
+                is_stale=state.is_stale if state is not None else False,
+                skipped_breaker=True,
+            )
+
+        robots_result = self._politeness.check_robots(conn, feed_url, now=polled_at)
+        if not robots_result.allowed:
+            next_poll_at = polled_at + timedelta(seconds=current_interval_s)
+            _save_feed_poll_state(
+                conn,
+                feed_url=feed_url,
+                source_id=publisher.id,
+                etag=state.etag if state is not None else None,
+                last_modified=state.last_modified if state is not None else None,
+                last_body_sha256=state.last_body_sha256 if state is not None else None,
+                last_polled_at=state.last_polled_at if state is not None else None,
+                last_http_status=state.last_http_status if state is not None else None,
+                next_poll_at=next_poll_at,
+                poll_interval_s=current_interval_s,
+                consecutive_failures=state.consecutive_failures if state is not None else 0,
+                is_stale=state.is_stale if state is not None else False,
+                first_4xx_at=state.first_4xx_at if state is not None else None,
+                updated_at=polled_at,
+            )
+            logger.warning(
+                "Skipping feed %s disallowed by robots.txt (host=%s, error=%s)",
+                feed_url,
+                robots_result.host,
+                robots_result.error,
+            )
+            return FeedPollResult(
+                feed_url=feed_url,
+                source_id=publisher.id,
+                http_status=None,
+                poll_interval_seconds=current_interval_s,
+                next_poll_at=next_poll_at,
+                is_stale=state.is_stale if state is not None else False,
+                skipped_robots=True,
+            )
 
         headers: dict[str, str] = {
             "User-Agent": self.settings.user_agent,
@@ -667,7 +1032,21 @@ class FeedPoller:
         try:
             response = self._http_client.get(feed_url, headers=headers)
         except httpx.HTTPError as exc:
+            host_after = self._politeness.record_failure(
+                conn,
+                feed_url,
+                status_code=None,
+                now=polled_at,
+            )
             failures = (state.consecutive_failures if state is not None else 0) + 1
+            next_interval_s = compute_next_poll_interval(
+                current_interval_s,
+                has_new_items=False,
+                failed=True,
+            )
+            next_poll_at = polled_at + timedelta(seconds=next_interval_s)
+            if host_after.breaker_open_until is not None:
+                next_poll_at = max(next_poll_at, host_after.breaker_open_until)
             _save_feed_poll_state(
                 conn,
                 feed_url=feed_url,
@@ -678,21 +1057,35 @@ class FeedPoller:
                 last_polled_at=polled_at,
                 last_http_status=None,
                 next_poll_at=next_poll_at,
-                poll_interval_s=poll_interval_s,
+                poll_interval_s=next_interval_s,
                 consecutive_failures=failures,
+                is_stale=True,
+                first_4xx_at=state.first_4xx_at if state is not None else None,
+                updated_at=polled_at,
             )
             return FeedPollResult(
                 feed_url=feed_url,
                 source_id=publisher.id,
                 http_status=None,
                 error=f"HTTP request failed: {exc}",
+                poll_interval_seconds=next_interval_s,
+                next_poll_at=next_poll_at,
+                is_stale=True,
             )
 
         status_code = response.status_code
         response_etag = response.headers.get("etag")
         response_last_modified = response.headers.get("last-modified")
+        self._politeness.record_response_headers(
+            conn,
+            feed_url,
+            response.headers,
+            publisher_hosts=publisher.article_hosts,
+            now=polled_at,
+        )
 
         if status_code == 304:
+            self._politeness.record_success(conn, feed_url, now=polled_at)
             effective_etag = (
                 response_etag
                 if response_etag is not None
@@ -703,6 +1096,12 @@ class FeedPoller:
                 if response_last_modified is not None
                 else (state.last_modified if state is not None else None)
             )
+            next_interval_s = compute_next_poll_interval(
+                current_interval_s,
+                has_new_items=False,
+                failed=False,
+            )
+            next_poll_at = polled_at + timedelta(seconds=next_interval_s)
             _save_feed_poll_state(
                 conn,
                 feed_url=feed_url,
@@ -713,8 +1112,11 @@ class FeedPoller:
                 last_polled_at=polled_at,
                 last_http_status=304,
                 next_poll_at=next_poll_at,
-                poll_interval_s=poll_interval_s,
+                poll_interval_s=next_interval_s,
                 consecutive_failures=0,
+                is_stale=False,
+                first_4xx_at=None,
+                updated_at=polled_at,
             )
             return FeedPollResult(
                 feed_url=feed_url,
@@ -722,10 +1124,37 @@ class FeedPoller:
                 http_status=304,
                 not_modified=True,
                 body_sha256=state.last_body_sha256 if state is not None else None,
+                poll_interval_seconds=next_interval_s,
+                next_poll_at=next_poll_at,
+                is_stale=False,
             )
 
         if status_code != 200:
             failures = (state.consecutive_failures if state is not None else 0) + 1
+            next_interval_s = compute_next_poll_interval(
+                current_interval_s,
+                has_new_items=False,
+                failed=True,
+            )
+            next_poll_at = polled_at + timedelta(seconds=next_interval_s)
+            first_4xx_at = compute_next_first_4xx_at(
+                state.first_4xx_at if state is not None else None,
+                status_code=status_code,
+                polled_at=polled_at,
+                is_http_success=False,
+            )
+            if not is_4xx_dead_status(status_code):
+                host_after = self._politeness.record_failure(
+                    conn,
+                    feed_url,
+                    status_code=status_code,
+                    retry_after=response.headers.get("retry-after"),
+                    now=polled_at,
+                )
+                next_poll_at = max(next_poll_at, host_after.next_allowed_at)
+                if host_after.breaker_open_until is not None:
+                    next_poll_at = max(next_poll_at, host_after.breaker_open_until)
+
             _save_feed_poll_state(
                 conn,
                 feed_url=feed_url,
@@ -736,15 +1165,23 @@ class FeedPoller:
                 last_polled_at=polled_at,
                 last_http_status=status_code,
                 next_poll_at=next_poll_at,
-                poll_interval_s=poll_interval_s,
+                poll_interval_s=next_interval_s,
                 consecutive_failures=failures,
+                is_stale=True,
+                first_4xx_at=first_4xx_at,
+                updated_at=polled_at,
             )
             return FeedPollResult(
                 feed_url=feed_url,
                 source_id=publisher.id,
                 http_status=status_code,
                 error=f"Unexpected HTTP status {status_code}",
+                poll_interval_seconds=next_interval_s,
+                next_poll_at=next_poll_at,
+                is_stale=True,
             )
+
+        self._politeness.record_success(conn, feed_url, now=polled_at)
 
         raw_bytes = response.content
         body_sha256 = hashlib.sha256(raw_bytes).hexdigest()
@@ -760,6 +1197,12 @@ class FeedPoller:
         )
 
         if state is not None and state.last_body_sha256 == body_sha256:
+            next_interval_s = compute_next_poll_interval(
+                current_interval_s,
+                has_new_items=False,
+                failed=False,
+            )
+            next_poll_at = polled_at + timedelta(seconds=next_interval_s)
             _save_feed_poll_state(
                 conn,
                 feed_url=feed_url,
@@ -770,8 +1213,11 @@ class FeedPoller:
                 last_polled_at=polled_at,
                 last_http_status=200,
                 next_poll_at=next_poll_at,
-                poll_interval_s=poll_interval_s,
+                poll_interval_s=next_interval_s,
                 consecutive_failures=0,
+                is_stale=False,
+                first_4xx_at=None,
+                updated_at=polled_at,
             )
             return FeedPollResult(
                 feed_url=feed_url,
@@ -779,6 +1225,9 @@ class FeedPoller:
                 http_status=200,
                 unchanged_body=True,
                 body_sha256=body_sha256,
+                poll_interval_seconds=next_interval_s,
+                next_poll_at=next_poll_at,
+                is_stale=False,
             )
 
         feed_host = extract_url_host(feed_url)
@@ -800,7 +1249,39 @@ class FeedPoller:
         try:
             parsed = parse_feed_bytes(raw_bytes, feed_url=feed_url)
         except FeedParseError as exc:
+            quarantine_key = build_quarantine_key(feed_host, polled_at, body_sha256)
+            quarantine_pointer = build_quarantine_pointer(
+                target_quarantine_bucket,
+                quarantine_key,
+            )
+            quarantine_payload = build_feed_quarantine_payload(
+                reason=InvalidReason.UNPARSABLE_XML,
+                bronze_pointer=bronze_pointer,
+                feed_url=feed_url,
+                publisher_id=publisher.id,
+                host=feed_host,
+                error=str(exc),
+                quarantined_at=polled_at,
+                body_sha256=body_sha256,
+            )
+            s3_client.put_object(
+                Bucket=target_quarantine_bucket,
+                Key=quarantine_key,
+                Body=json.dumps(
+                    quarantine_payload,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ).encode("utf-8"),
+                ContentType="application/json",
+            )
+
             failures = (state.consecutive_failures if state is not None else 0) + 1
+            next_interval_s = compute_next_poll_interval(
+                current_interval_s,
+                has_new_items=False,
+                failed=True,
+            )
+            next_poll_at = polled_at + timedelta(seconds=next_interval_s)
             _save_feed_poll_state(
                 conn,
                 feed_url=feed_url,
@@ -811,8 +1292,11 @@ class FeedPoller:
                 last_polled_at=polled_at,
                 last_http_status=200,
                 next_poll_at=next_poll_at,
-                poll_interval_s=poll_interval_s,
+                poll_interval_s=next_interval_s,
                 consecutive_failures=failures,
+                is_stale=True,
+                first_4xx_at=None,
+                updated_at=polled_at,
             )
             return FeedPollResult(
                 feed_url=feed_url,
@@ -822,6 +1306,11 @@ class FeedPoller:
                 bronze_key=bronze_key,
                 bronze_pointer=bronze_pointer,
                 error=str(exc),
+                poll_interval_seconds=next_interval_s,
+                next_poll_at=next_poll_at,
+                is_stale=True,
+                quarantine_key=quarantine_key,
+                quarantine_pointer=quarantine_pointer,
             )
 
         seen_fingerprints = load_feed_seen_items(conn, feed_url)
@@ -855,6 +1344,12 @@ class FeedPoller:
             )
             emitted_count += 1
 
+        next_interval_s = compute_next_poll_interval(
+            current_interval_s,
+            has_new_items=emitted_count > 0,
+            failed=False,
+        )
+        next_poll_at = polled_at + timedelta(seconds=next_interval_s)
         _save_feed_poll_state(
             conn,
             feed_url=feed_url,
@@ -865,8 +1360,11 @@ class FeedPoller:
             last_polled_at=polled_at,
             last_http_status=200,
             next_poll_at=next_poll_at,
-            poll_interval_s=poll_interval_s,
+            poll_interval_s=next_interval_s,
             consecutive_failures=0,
+            is_stale=False,
+            first_4xx_at=None,
+            updated_at=polled_at,
             seen_items=parsed.items,
         )
 
@@ -880,6 +1378,9 @@ class FeedPoller:
             items_parsed=len(parsed.items),
             emitted=emitted_count,
             skipped_unchanged=skipped_unchanged,
+            poll_interval_seconds=next_interval_s,
+            next_poll_at=next_poll_at,
+            is_stale=False,
         )
 
     def poll_all_feeds(
@@ -891,12 +1392,26 @@ class FeedPoller:
         seed_config: SeedConfig,
         queue_url: str,
         bronze_bucket: str,
+        quarantine_bucket: str | None = None,
         now: datetime | None = None,
+        force: bool = False,
     ) -> list[FeedPollResult]:
-        """Poll every feed declared across all publishers in `seed_config`."""
+        """Poll due enabled feeds across all publishers in `seed_config`."""
+        _ensure_connection_idle(conn)
+        polled_at = (
+            coerce_utc_datetime(now, field_name="now") if now is not None else datetime.now(UTC)
+        )
+        all_urls = [
+            feed_url for publisher in seed_config.publishers for feed_url in publisher.feeds
+        ]
+        states_by_url = load_all_feed_poll_states(conn, all_urls)
+
         results: list[FeedPollResult] = []
         for publisher in seed_config.publishers:
             for feed_url in publisher.feeds:
+                state = states_by_url.get(feed_url)
+                if not is_feed_due(state, now=polled_at, force=force):
+                    continue
                 result = self.poll_feed(
                     conn,
                     s3_client,
@@ -905,68 +1420,136 @@ class FeedPoller:
                     feed_url=feed_url,
                     queue_url=queue_url,
                     bronze_bucket=bronze_bucket,
-                    now=now,
+                    quarantine_bucket=quarantine_bucket,
+                    now=polled_at,
                 )
                 results.append(result)
         return results
 
+    def run_forever(
+        self,
+        *,
+        seed_config: SeedConfig | None = None,
+        queue_url: str | None = None,
+        bronze_bucket: str | None = None,
+        quarantine_bucket: str | None = None,
+        interval_seconds: int | None = None,
+        health_check_interval: timedelta = DEFAULT_HEALTH_CHECK_INTERVAL,
+        once: bool = False,
+        force: bool = False,
+        check_health: bool = False,
+        stop_event: threading.Event | None = None,
+        s3_client: S3PutObjectClient | None = None,
+        sqs_client: SQSSendMessageClient | None = None,
+    ) -> int:
+        """Run the adaptive polling loop and daily dead-feed health job."""
+        cfg = self.settings
+        sleep_seconds = (
+            interval_seconds
+            if interval_seconds is not None
+            else min(cfg.feed_poll_interval_seconds, DEFAULT_LOOP_TICK_SECONDS)
+        )
+        if sleep_seconds < 1:
+            raise ValueError(f"interval_seconds must be >= 1, got {sleep_seconds!r}")
 
-def run_feed_poller_loop(
-    *,
-    settings: Settings | None = None,
-    once: bool = False,
-    interval_seconds: int | None = None,
-    stop_event: threading.Event | None = None,
-    http_client: httpx.Client | None = None,
-) -> int:
-    """Run the feed-poller service periodically (or once with `once=True`)."""
-    cfg = settings or get_settings()
-    sleep_seconds = (
-        interval_seconds if interval_seconds is not None else cfg.feed_poll_interval_seconds
-    )
-    if sleep_seconds < 1:
-        raise ValueError(f"interval_seconds must be >= 1, got {sleep_seconds!r}")
-
-    seed_config = load_seed_config(cfg.seeds_dir)
-    s3_client = create_s3_client(cfg)
-    sqs_client = create_sqs_client(cfg)
-    queue_url = sqs_client.get_queue_url(QueueName=cfg.queue_process)["QueueUrl"]
-
-    shutdown = stop_event or threading.Event()
-    install_signals = stop_event is None and threading.current_thread() is threading.main_thread()
-    if install_signals:
-
-        def _handle_shutdown(_signum: int, _frame: FrameType | None) -> None:
-            shutdown.set()
-
-        signal.signal(signal.SIGTERM, _handle_shutdown)
-        signal.signal(signal.SIGINT, _handle_shutdown)
-
-    with FeedPoller(cfg, http_client=http_client) as poller:
-        while not shutdown.is_set():
+        if check_health and not once:
             with psycopg.connect(cfg.database_url) as conn:
-                results = poller.poll_all_feeds(
+                disabled = disable_dead_feeds(conn)
+            logger.info("Feed health check complete: disabled %d feed(s).", len(disabled))
+            return 0
+
+        resolved_seed_config = seed_config or load_seed_config(cfg.seeds_dir)
+        resolved_s3 = s3_client or create_s3_client(cfg)
+        if sqs_client is not None:
+            resolved_sqs: SQSSendMessageClient = sqs_client
+            if queue_url is None:
+                raise ValueError("queue_url is required when passing a custom sqs_client")
+            resolved_queue_url = queue_url
+        else:
+            boto_sqs = create_sqs_client(cfg)
+            resolved_sqs = boto_sqs
+            resolved_queue_url = (
+                queue_url
+                if queue_url is not None
+                else boto_sqs.get_queue_url(QueueName=cfg.queue_process)["QueueUrl"]
+            )
+        resolved_bronze = bronze_bucket if bronze_bucket is not None else cfg.bronze_bucket
+        resolved_quarantine = (
+            quarantine_bucket if quarantine_bucket is not None else cfg.quarantine_bucket
+        )
+
+        shutdown = stop_event or threading.Event()
+        install_signals = (
+            stop_event is None and threading.current_thread() is threading.main_thread()
+        )
+        if install_signals:
+
+            def _handle_shutdown(_signum: int, _frame: FrameType | None) -> None:
+                shutdown.set()
+
+            signal.signal(signal.SIGTERM, _handle_shutdown)
+            signal.signal(signal.SIGINT, _handle_shutdown)
+
+        last_health_check: datetime | None = None
+        while not shutdown.is_set():
+            pass_now = datetime.now(UTC)
+            with psycopg.connect(cfg.database_url) as conn:
+                results = self.poll_all_feeds(
                     conn,
-                    s3_client,
-                    sqs_client,
-                    seed_config=seed_config,
-                    queue_url=queue_url,
-                    bronze_bucket=cfg.bronze_bucket,
+                    resolved_s3,
+                    resolved_sqs,
+                    seed_config=resolved_seed_config,
+                    queue_url=resolved_queue_url,
+                    bronze_bucket=resolved_bronze,
+                    quarantine_bucket=resolved_quarantine,
+                    now=pass_now,
+                    force=force,
                 )
+                if (
+                    check_health
+                    or last_health_check is None
+                    or (pass_now - last_health_check) >= health_check_interval
+                ):
+                    disable_dead_feeds(conn, now=pass_now)
+                    last_health_check = pass_now
 
             for res in results:
-                if res.error is not None:
+                if res.skipped_robots:
                     logger.warning(
-                        "Feed poll failed: source=%s feed=%s status=%s error=%s",
+                        "Feed skipped (robots.txt disallow): source=%s feed=%s next_poll_at=%s",
+                        res.source_id,
+                        res.feed_url,
+                        res.next_poll_at,
+                    )
+                elif res.skipped_breaker:
+                    logger.warning(
+                        "Feed skipped (circuit breaker open): source=%s feed=%s next_poll_at=%s",
+                        res.source_id,
+                        res.feed_url,
+                        res.next_poll_at,
+                    )
+                elif res.skipped_disabled:
+                    logger.info(
+                        "Feed skipped (disabled): source=%s feed=%s",
+                        res.source_id,
+                        res.feed_url,
+                    )
+                elif res.error is not None:
+                    logger.warning(
+                        "Feed poll failed: source=%s feed=%s status=%s stale=%s "
+                        "next_interval_s=%s quarantine=%s error=%s",
                         res.source_id,
                         res.feed_url,
                         res.http_status,
+                        res.is_stale,
+                        res.poll_interval_seconds,
+                        res.quarantine_pointer,
                         res.error,
                     )
                 else:
                     logger.info(
                         "Feed polled: source=%s feed=%s status=%s not_modified=%s "
-                        "unchanged_body=%s parsed=%d emitted=%d skipped=%d",
+                        "unchanged_body=%s parsed=%d emitted=%d skipped=%d next_interval_s=%s",
                         res.source_id,
                         res.feed_url,
                         res.http_status,
@@ -975,34 +1558,77 @@ def run_feed_poller_loop(
                         res.items_parsed,
                         res.emitted,
                         res.skipped_unchanged,
+                        res.poll_interval_seconds,
                     )
 
             if once:
                 break
             shutdown.wait(timeout=sleep_seconds)
 
-    return 0
+        return 0
+
+
+def run_feed_poller_loop(
+    *,
+    settings: Settings | None = None,
+    once: bool = False,
+    interval_seconds: int | None = None,
+    force: bool = False,
+    check_health: bool = False,
+    stop_event: threading.Event | None = None,
+    http_client: httpx.Client | None = None,
+    politeness_client: PolitenessClient | None = None,
+) -> int:
+    """Run the feed-poller service periodically (or once with `once=True`)."""
+    cfg = settings or get_settings()
+    with FeedPoller(
+        cfg,
+        http_client=http_client,
+        politeness_client=politeness_client,
+    ) as poller:
+        return poller.run_forever(
+            once=once,
+            interval_seconds=interval_seconds,
+            force=force,
+            check_health=check_health,
+            stop_event=stop_event,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for `nse feed-poller`."""
     parser = argparse.ArgumentParser(
         prog="nse feed-poller",
-        description="Poll curated RSS/Atom feeds with conditional GET and bronze archival.",
+        description="Poll curated RSS/Atom feeds with adaptive scheduling and feed health checks.",
     )
     parser.add_argument(
         "--once",
         action="store_true",
-        help="Run a single poll pass across all configured feeds and exit.",
+        help="Run a single poll pass across due enabled feeds and exit.",
     )
     parser.add_argument(
         "--interval",
         type=int,
         default=None,
-        help="Seconds to sleep between poll passes (defaults to NSE_FEED_POLL_INTERVAL_SECONDS).",
+        help="Seconds to sleep between poll passes (defaults to <= 60s adaptive tick).",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Poll all enabled feeds regardless of next_poll_at.",
+    )
+    parser.add_argument(
+        "--check-health",
+        action="store_true",
+        help="Run the daily dead-feed health check (disable 7-day 4xx feeds) and exit.",
     )
     args = parser.parse_args(argv)
-    return run_feed_poller_loop(once=args.once, interval_seconds=args.interval)
+    return run_feed_poller_loop(
+        once=args.once,
+        interval_seconds=args.interval,
+        force=args.force,
+        check_health=args.check_health,
+    )
 
 
 if __name__ == "__main__":

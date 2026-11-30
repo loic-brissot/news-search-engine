@@ -188,6 +188,8 @@ def test_m0_vertical_slice_end_to_end(
 
     def _feed_handler(request: httpx.Request) -> httpx.Response:
         nonlocal call_count
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
         call_count += 1
         recorded_requests.append(request)
         if call_count == 1:

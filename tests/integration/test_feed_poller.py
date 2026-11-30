@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -13,11 +14,15 @@ import psycopg
 
 from nse.config import Settings
 from nse.contracts.messages import ProcessMessage
+from nse.contracts.reasons import InvalidReason
 from nse.db.migrate import apply_migrations
+from nse.politeness import load_host_state
 from nse.seeds import LanguageAnalyzerConfig, PublisherConfig, SeedConfig
 from nse.workers.feed_poller import (
     FeedPoller,
     build_bronze_key,
+    build_quarantine_key,
+    disable_dead_feeds,
     load_feed_poll_state,
     load_feed_seen_items,
 )
@@ -160,6 +165,8 @@ def test_feed_poller_end_to_end_rss_conditional_get_and_incremental_diff(
 
     def handler(request: httpx.Request) -> httpx.Response:
         nonlocal step
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
         step += 1
         recorded_requests.append(request)
         if step == 1:
@@ -400,7 +407,7 @@ def test_feed_poller_atom_fixture_poll_all_feeds_and_failure_recovery(
 
     transport = httpx.MockTransport(handler)
     t1 = datetime(2026, 11, 29, 15, 0, 0, tzinfo=UTC)
-    t2 = t1 + timedelta(minutes=5)
+    t2 = t1 + timedelta(minutes=60)
 
     with (
         httpx.Client(transport=transport) as client,
@@ -459,3 +466,546 @@ def test_feed_poller_atom_fixture_poll_all_feeds_and_failure_recovery(
         msgs_2 = _drain_process_messages(sqs_client, queue_url)
         assert len(msgs_2) == 3
         assert all(m.source_id == "bbc-news" for m in msgs_2)
+
+
+def test_migration_0008_feed_health_columns_and_indexes(
+    pg_conn: psycopg.Connection[Any],
+) -> None:
+    assert apply_migrations(pg_conn) == []
+
+    with pg_conn.transaction(), pg_conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT version, name
+            FROM ctl.schema_migrations
+            WHERE version = '0008';
+            """
+        )
+        assert cur.fetchone() == ("0008", "feed_health")
+
+        cur.execute(
+            """
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_schema = 'ctl'
+              AND table_name = 'feed_poll_state'
+              AND column_name IN (
+                  'poll_interval_seconds',
+                  'next_poll_at',
+                  'is_stale',
+                  'first_4xx_at',
+                  'last_http_status',
+                  'disabled',
+                  'disabled_at',
+                  'disabled_reason'
+              )
+            ORDER BY column_name;
+            """
+        )
+        assert [row[0] for row in cur.fetchall()] == [
+            "disabled",
+            "disabled_at",
+            "disabled_reason",
+            "first_4xx_at",
+            "is_stale",
+            "last_http_status",
+            "next_poll_at",
+            "poll_interval_seconds",
+        ]
+
+        cur.execute(
+            """
+            SELECT indexname
+            FROM pg_indexes
+            WHERE schemaname = 'ctl'
+              AND tablename = 'feed_poll_state'
+              AND indexname = 'idx_feed_poll_state_disabled_next_poll_at';
+            """
+        )
+        assert cur.fetchone() == ("idx_feed_poll_state_disabled_next_poll_at",)
+
+
+def test_adaptive_scheduling_persists_and_skips_non_due_feeds(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    sqs_client: SQSClient,
+    local_settings: Settings,
+) -> None:
+    raw_rss = BBC_RSS_PATH.read_bytes()
+    queue_url = sqs_client.get_queue_url(QueueName=local_settings.queue_process)["QueueUrl"]
+    seed_config = SeedConfig(
+        languages={"en": LanguageAnalyzerConfig(base="english")},
+        publishers=[_bbc_publisher()],
+    )
+
+    feed_calls: list[datetime] = []
+    mode = "ok"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        feed_calls.append(datetime.now(UTC))
+        if mode == "ok":
+            return httpx.Response(200, content=raw_rss, headers={"ETag": '"v1"'})
+        if mode == "304":
+            return httpx.Response(304)
+        return httpx.Response(503, content=b"Service Unavailable")
+
+    t1 = datetime(2026, 11, 29, 14, 0, 0, tzinfo=UTC)
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        FeedPoller(local_settings, http_client=client) as poller,
+    ):
+        # 1. Fresh poll with 3 new items -> interval halves 300 -> 150s, next_poll_at = t1 + 150s
+        res1 = poller.poll_all_feeds(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            seed_config=seed_config,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t1,
+        )
+        assert len(res1) == 1
+        assert res1[0].poll_interval_seconds == 150
+        state1 = load_feed_poll_state(pg_conn, BBC_FEED_URL)
+        assert state1 is not None
+        assert state1.poll_interval_seconds == 150
+        assert state1.next_poll_at == t1 + timedelta(seconds=150)
+        assert state1.is_stale is False
+
+        # 2. Poll at t1 + 60s (< 150s): skipped cleanly with 0 HTTP calls
+        res2 = poller.poll_all_feeds(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            seed_config=seed_config,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t1 + timedelta(seconds=60),
+        )
+        assert res2 == []
+        assert len(feed_calls) == 1
+
+        # 3. Poll at t1 + 150s with 304 -> interval grows 150 -> 225s
+        mode = "304"
+        t2 = t1 + timedelta(seconds=150)
+        res3 = poller.poll_all_feeds(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            seed_config=seed_config,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t2,
+        )
+        assert len(res3) == 1
+        assert res3[0].not_modified is True
+        assert res3[0].poll_interval_seconds == 225
+        state3 = load_feed_poll_state(pg_conn, BBC_FEED_URL)
+        assert state3 is not None
+        assert state3.poll_interval_seconds == 225
+        assert state3.next_poll_at == t2 + timedelta(seconds=225)
+        assert state3.is_stale is False
+
+        # 4. Failing 503 at t2 + 225s -> interval 3600s, is_stale = True
+        mode = "fail"
+        t3 = t2 + timedelta(seconds=225)
+        res4 = poller.poll_all_feeds(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            seed_config=seed_config,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t3,
+        )
+        assert len(res4) == 1
+        assert not res4[0].ok
+        assert res4[0].is_stale is True
+        assert res4[0].poll_interval_seconds == 3600
+        state4 = load_feed_poll_state(pg_conn, BBC_FEED_URL)
+        assert state4 is not None
+        assert state4.is_stale is True
+        assert state4.poll_interval_seconds == 3600
+        assert state4.next_poll_at == t3 + timedelta(seconds=3600)
+
+        # 5. Not due at t3 + 1800s; due and recovers at t3 + 3600s
+        assert (
+            poller.poll_all_feeds(
+                pg_conn,
+                s3_client,
+                sqs_client,
+                seed_config=seed_config,
+                queue_url=queue_url,
+                bronze_bucket=local_settings.bronze_bucket,
+                now=t3 + timedelta(seconds=1800),
+            )
+            == []
+        )
+        mode = "304"
+        t4 = t3 + timedelta(seconds=3600)
+        res5 = poller.poll_all_feeds(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            seed_config=seed_config,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t4,
+        )
+        assert len(res5) == 1
+        assert res5[0].ok
+        assert res5[0].is_stale is False
+        assert res5[0].poll_interval_seconds == 600
+        state5 = load_feed_poll_state(pg_conn, BBC_FEED_URL)
+        assert state5 is not None
+        assert state5.is_stale is False
+        assert state5.consecutive_failures == 0
+        assert state5.poll_interval_seconds == 600
+
+
+def test_unparsable_xml_writes_quarantine_and_sets_stale_backoff(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    sqs_client: SQSClient,
+    local_settings: Settings,
+) -> None:
+    bad_xml = b"<<<broken xml payload>>>"
+    bad_sha = hashlib.sha256(bad_xml).hexdigest()
+    queue_url = sqs_client.get_queue_url(QueueName=local_settings.queue_process)["QueueUrl"]
+    seed_config = SeedConfig(
+        languages={"en": LanguageAnalyzerConfig(base="english")},
+        publishers=[_bbc_publisher()],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, content=bad_xml, headers={"Content-Type": "application/xml"})
+
+    t1 = datetime(2026, 11, 29, 14, 40, 0, tzinfo=UTC)
+    expected_bronze_key = build_bronze_key("feed", "feeds.bbci.co.uk", t1, bad_sha)
+    expected_quarantine_key = build_quarantine_key("feeds.bbci.co.uk", t1, bad_sha)
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        FeedPoller(local_settings, http_client=client) as poller,
+    ):
+        results = poller.poll_all_feeds(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            seed_config=seed_config,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t1,
+        )
+
+    assert len(results) == 1
+    res = results[0]
+    assert not res.ok
+    assert res.http_status == 200
+    assert res.is_stale is True
+    assert res.poll_interval_seconds == 3600
+    assert res.bronze_key == expected_bronze_key
+    assert res.quarantine_key == expected_quarantine_key
+    assert res.quarantine_pointer == (
+        f"s3://{local_settings.quarantine_bucket}/{expected_quarantine_key}"
+    )
+
+    # Verify S3 quarantine object contents in moto
+    assert _list_bucket_keys(s3_client, local_settings.quarantine_bucket) == [
+        expected_quarantine_key
+    ]
+    q_obj = s3_client.get_object(
+        Bucket=local_settings.quarantine_bucket,
+        Key=expected_quarantine_key,
+    )
+    envelope = json.loads(q_obj["Body"].read().decode("utf-8"))
+    assert envelope["reason"] == InvalidReason.UNPARSABLE_XML.value
+    assert (
+        envelope["bronze_pointer"] == f"s3://{local_settings.bronze_bucket}/{expected_bronze_key}"
+    )
+    assert envelope["feed_url"] == BBC_FEED_URL
+    assert envelope["publisher_id"] == "bbc-news"
+    assert envelope["host"] == "feeds.bbci.co.uk"
+    assert envelope["quarantined_at"] == t1.isoformat()
+
+    assert _drain_process_messages(sqs_client, queue_url) == []
+
+    state = load_feed_poll_state(pg_conn, BBC_FEED_URL)
+    assert state is not None
+    assert state.is_stale is True
+    assert state.poll_interval_seconds == 3600
+    assert state.consecutive_failures == 1
+
+
+def test_disable_dead_feeds_after_7_days_of_4xx_and_skip_disabled(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    sqs_client: SQSClient,
+    local_settings: Settings,
+) -> None:
+    dead_feed = "https://feeds.bbci.co.uk/news/dead/rss.xml"
+    rate_limited_feed = "https://feeds.bbci.co.uk/news/ratelimited/rss.xml"
+    recent_4xx_feed = "https://feeds.bbci.co.uk/news/recent4xx/rss.xml"
+    recovered_feed = "https://feeds.bbci.co.uk/news/recovered/rss.xml"
+    raw_rss = BBC_RSS_PATH.read_bytes()
+    queue_url = sqs_client.get_queue_url(QueueName=local_settings.queue_process)["QueueUrl"]
+
+    publisher = PublisherConfig(
+        id="bbc-news",
+        name="BBC News",
+        lang="en",
+        tier=1,
+        feeds=[dead_feed, rate_limited_feed, recent_4xx_feed, recovered_feed],
+        article_hosts=["www.bbc.co.uk"],
+    )
+    seed_config = SeedConfig(
+        languages={"en": LanguageAnalyzerConfig(base="english")},
+        publishers=[publisher],
+    )
+
+    recovered_ok = False
+    requested_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        url = str(request.url)
+        requested_urls.append(url)
+        if url == dead_feed:
+            return httpx.Response(404, content=b"Not Found")
+        if url == rate_limited_feed:
+            return httpx.Response(429, headers={"Retry-After": "60"})
+        if url == recent_4xx_feed:
+            return httpx.Response(410, content=b"Gone")
+        if url == recovered_feed:
+            if recovered_ok:
+                return httpx.Response(200, content=raw_rss)
+            return httpx.Response(404, content=b"Not Found")
+        return httpx.Response(404)
+
+    t0 = datetime(2026, 11, 1, 12, 0, 0, tzinfo=UTC)
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        FeedPoller(local_settings, http_client=client) as poller,
+    ):
+        # Day 0: dead_feed (404), rate_limited_feed (429), recovered_feed (404)
+        for feed in (dead_feed, rate_limited_feed, recovered_feed):
+            poller.poll_feed(
+                pg_conn,
+                s3_client,
+                sqs_client,
+                publisher=publisher,
+                feed_url=feed,
+                queue_url=queue_url,
+                bronze_bucket=local_settings.bronze_bucket,
+                now=t0,
+            )
+
+        # Day 2: recovered_feed returns 200 -> clears first_4xx_at
+        recovered_ok = True
+        poller.poll_feed(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            publisher=publisher,
+            feed_url=recovered_feed,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t0 + timedelta(days=2),
+        )
+
+        # Day 3: recent_4xx_feed gets its first 410 (only 4 days old at Day 7)
+        poller.poll_feed(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            publisher=publisher,
+            feed_url=recent_4xx_feed,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t0 + timedelta(days=3),
+        )
+
+        # Day 3: dead_feed gets 404 again -> first_4xx_at stays t0
+        poller.poll_feed(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            publisher=publisher,
+            feed_url=dead_feed,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t0 + timedelta(days=3),
+        )
+        dead_state_mid = load_feed_poll_state(pg_conn, dead_feed)
+        assert dead_state_mid is not None and dead_state_mid.first_4xx_at == t0
+
+        # Day 6: nothing disabled yet
+        t_day6 = t0 + timedelta(days=6, hours=23)
+        assert disable_dead_feeds(pg_conn, now=t_day6) == []
+
+        # Day 7: only dead_feed is disabled
+        t_day7 = t0 + timedelta(days=7)
+        disabled = disable_dead_feeds(pg_conn, now=t_day7)
+        assert disabled == [dead_feed]
+
+        dead_state = load_feed_poll_state(pg_conn, dead_feed)
+        assert dead_state is not None
+        assert dead_state.disabled is True
+        assert dead_state.disabled_at == t_day7
+        assert dead_state.disabled_reason == "http_4xx_7d"
+
+        # Rate-limited (429), recent (<7d), and recovered feeds stay enabled
+        for active_feed in (rate_limited_feed, recent_4xx_feed, recovered_feed):
+            st = load_feed_poll_state(pg_conn, active_feed)
+            assert st is not None and st.disabled is False
+
+        # Subsequent poll_all_feeds (even with force=True) never requests dead_feed
+        requested_urls.clear()
+        res_after = poller.poll_all_feeds(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            seed_config=seed_config,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t0 + timedelta(days=8),
+            force=True,
+        )
+        assert dead_feed not in requested_urls
+        assert dead_feed not in [r.feed_url for r in res_after]
+
+
+def test_feed_poller_respects_robots_disallow_and_circuit_breaker(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    sqs_client: SQSClient,
+    local_settings: Settings,
+) -> None:
+    disallowed_feed = "https://feeds.robots-test.example/private/rss.xml"
+    allowed_feed = "https://feeds.robots-test.example/public/rss.xml"
+    sibling_feed = "https://feeds.robots-test.example/public/world.xml"
+    raw_rss = BBC_RSS_PATH.read_bytes()
+    queue_url = sqs_client.get_queue_url(QueueName=local_settings.queue_process)["QueueUrl"]
+
+    publisher = PublisherConfig(
+        id="robots-pub",
+        name="Robots Pub",
+        lang="en",
+        tier=1,
+        feeds=[disallowed_feed, allowed_feed, sibling_feed],
+        article_hosts=["www.robots-test.example"],
+    )
+
+    requests_seen: list[str] = []
+    public_status = 503
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requests_seen.append(url)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(
+                200,
+                text="User-agent: *\nDisallow: /private/\n",
+                headers={"Content-Type": "text/plain"},
+            )
+        if url == disallowed_feed:
+            raise AssertionError("Disallowed feed URL must never be requested")
+        if public_status == 503:
+            return httpx.Response(503, content=b"Down")
+        return httpx.Response(
+            200,
+            content=raw_rss,
+            headers={"Content-Type": "application/rss+xml", "tdm-reservation": "1"},
+        )
+
+    t0 = datetime(2026, 11, 29, 10, 0, 0, tzinfo=UTC)
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        FeedPoller(local_settings, http_client=client) as poller,
+    ):
+        # 1. Disallowed feed is skipped without issuing feed GET
+        r_robots = poller.poll_feed(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            publisher=publisher,
+            feed_url=disallowed_feed,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t0,
+        )
+        assert r_robots.skipped_robots is True
+        assert r_robots.emitted == 0
+        assert disallowed_feed not in requests_seen
+
+        # 2. Five consecutive 503s on allowed_feed open the host circuit breaker for 1h
+        for i in range(5):
+            r_fail = poller.poll_feed(
+                pg_conn,
+                s3_client,
+                sqs_client,
+                publisher=publisher,
+                feed_url=allowed_feed,
+                queue_url=queue_url,
+                bronze_bucket=local_settings.bronze_bucket,
+                now=t0 + timedelta(minutes=i),
+            )
+            assert not r_fail.ok
+            assert r_fail.http_status == 503
+
+        host_state = load_host_state(pg_conn, allowed_feed)
+        assert host_state is not None
+        assert host_state.consecutive_failures == 5
+        expected_breaker_until = t0 + timedelta(minutes=4) + timedelta(hours=1)
+        assert host_state.breaker_open_until == expected_breaker_until
+
+        # 3. While breaker is open, sibling_feed on same host is skipped with ZERO HTTP calls
+        requests_seen.clear()
+        r_breaker = poller.poll_feed(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            publisher=publisher,
+            feed_url=sibling_feed,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=t0 + timedelta(minutes=10),
+        )
+        assert r_breaker.skipped_breaker is True
+        assert r_breaker.next_poll_at == expected_breaker_until
+        assert requests_seen == []
+
+        sibling_state = load_feed_poll_state(pg_conn, sibling_feed)
+        assert sibling_state is not None
+        assert sibling_state.next_poll_at == expected_breaker_until
+
+        # 4. Once breaker expires, feed recovers and tdm-reservation header is recorded
+        public_status = 200
+        r_recover = poller.poll_feed(
+            pg_conn,
+            s3_client,
+            sqs_client,
+            publisher=publisher,
+            feed_url=allowed_feed,
+            queue_url=queue_url,
+            bronze_bucket=local_settings.bronze_bucket,
+            now=expected_breaker_until + timedelta(seconds=1),
+        )
+        assert r_recover.ok
+        assert r_recover.emitted == 3
+        host_after = load_host_state(pg_conn, allowed_feed)
+        assert host_after is not None
+        assert host_after.consecutive_failures == 0
+        assert host_after.breaker_open_until is None
+        assert host_after.tdm_reserved is True
+        article_host_after = load_host_state(pg_conn, "www.robots-test.example")
+        assert article_host_after is not None
+        assert article_host_after.tdm_reserved is True
