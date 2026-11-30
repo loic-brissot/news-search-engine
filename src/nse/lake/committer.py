@@ -34,6 +34,7 @@ from nse.contracts.snapshots import (
 )
 from nse.contracts.tables import RejectionOutcome, SilverRejection
 from nse.lake.catalog import load_iceberg_catalog
+from nse.lake.maintenance import is_daily_maintenance_due, run_daily_maintenance
 from nse.lake.tables import (
     WATERMARK_PROPERTY,
     ensure_silver_tables,
@@ -1215,11 +1216,37 @@ def _resolve_reconciliation_queues(
     return live_url, backfill_url, index_depth, dlq_depths
 
 
+def _last_maintenance_day(conn: psycopg.Connection[Any]) -> date | None:
+    """Read the most recent UTC date on which daily maintenance completed, if recorded."""
+    if not hasattr(conn, "transaction") or not hasattr(conn, "cursor"):
+        return None
+    try:
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT MAX((last_vacuumed_at AT TIME ZONE 'UTC')::date)
+                FROM ops.lake_health;
+                """
+            )
+            row = cur.fetchone()
+    except psycopg.Error:
+        return None
+    if row is None or row[0] is None:
+        return None
+    val = row[0]
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    return None
+
+
 def run_lake_committer_loop(
     settings: Settings | None = None,
     *,
     once: bool = False,
     reconcile: bool = False,
+    maintenance: bool = False,
     sweep_interval_seconds: int | None = None,
     commit_interval_seconds: int | None = None,
     reconcile_interval_seconds: int = DEFAULT_RECONCILE_INTERVAL_SECONDS,
@@ -1228,7 +1255,7 @@ def run_lake_committer_loop(
     monotonic: Callable[[], float] = time.monotonic,
     now_fn: Callable[[], datetime] | None = None,
 ) -> int:
-    """Run the lake-committer service hosting the sweeper and hourly tie-outs (D6, §5.1)."""
+    """Run the lake-committer service (sweeper, hourly tie-outs, daily maintenance; D6, §5.1)."""
     cfg = settings or get_settings()
     sweep_interval = (
         sweep_interval_seconds
@@ -1265,6 +1292,7 @@ def run_lake_committer_loop(
         backfilled = committer.backfill_lake_applied_log(conn, now=startup_now)
         if any(backfilled.values()):
             logger.info("Backfilled ops.lake_applied_log on startup: %s", backfilled)
+        last_maintenance_day = None if maintenance else _last_maintenance_day(conn)
 
     shutdown = stop_event or threading.Event()
     install_signals = stop_event is None and threading.current_thread() is threading.main_thread()
@@ -1280,14 +1308,23 @@ def run_lake_committer_loop(
     next_commit_at = next_sweep_at
     next_reconcile_at = next_sweep_at if reconcile else next_sweep_at + reconcile_interval_seconds
     iterations = 0
+    one_shot = once or reconcile or maintenance
 
     while not shutdown.is_set():
         now_mono = monotonic()
-        due_sweep = (once and not reconcile) or (not reconcile and now_mono >= next_sweep_at)
-        due_commit = (once and not reconcile) or (not reconcile and now_mono >= next_commit_at)
-        due_reconcile = reconcile or (not once and now_mono >= next_reconcile_at)
+        now_utc = now_fn() if now_fn is not None else datetime.now(UTC)
+        due_sweep = (once and not reconcile and not maintenance) or (
+            not one_shot and now_mono >= next_sweep_at
+        )
+        due_commit = (once and not reconcile and not maintenance) or (
+            not one_shot and now_mono >= next_commit_at
+        )
+        due_reconcile = reconcile or (not one_shot and now_mono >= next_reconcile_at)
+        due_maintenance = maintenance or (
+            not one_shot and is_daily_maintenance_due(now_utc, last_maintenance_day)
+        )
 
-        if due_sweep or due_commit or due_reconcile:
+        if due_sweep or due_commit or due_reconcile or due_maintenance:
             current_utc = now_fn() if now_fn is not None else None
             with psycopg.connect(cfg.database_url) as conn:
                 if due_sweep:
@@ -1356,8 +1393,18 @@ def run_lake_committer_loop(
                             )
                     next_reconcile_at = now_mono + reconcile_interval_seconds
 
+                if due_maintenance:
+                    run_daily_maintenance(
+                        conn,
+                        catalog=catalog,
+                        s3_client=s3_client,
+                        settings=cfg,
+                        now=current_utc,
+                    )
+                    last_maintenance_day = (current_utc or now_utc).astimezone(UTC).date()
+
         iterations += 1
-        if once or reconcile or (max_iterations is not None and iterations >= max_iterations):
+        if one_shot or (max_iterations is not None and iterations >= max_iterations):
             break
 
         sleep_for = max(
@@ -1390,6 +1437,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Run one hourly tie-out evaluation (T1-T4) and T2 replay pass, then exit.",
     )
     parser.add_argument(
+        "--maintenance",
+        action="store_true",
+        help="Run one daily lake maintenance pass (compaction, retention, VACUUM, ctl dump).",
+    )
+    parser.add_argument(
         "--sweep-interval",
         type=int,
         default=None,
@@ -1411,6 +1463,7 @@ def main(argv: list[str] | None = None) -> int:
     return run_lake_committer_loop(
         once=args.once,
         reconcile=args.reconcile,
+        maintenance=args.maintenance,
         sweep_interval_seconds=args.sweep_interval,
         commit_interval_seconds=args.commit_interval,
     )

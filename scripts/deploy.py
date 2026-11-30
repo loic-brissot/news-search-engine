@@ -427,6 +427,7 @@ def build_remote_deploy_commands(
     quarantine_bucket = str(tf_outputs["quarantine_bucket_name"])
     lake_bucket = str(tf_outputs["lake_bucket_name"])
     glue_db = str(tf_outputs["glue_database_name"])
+    athena_workgroup = str(tf_outputs.get("athena_workgroup_name") or "nse")
 
     q_region = shlex.quote(region)
     q_pg = shlex.quote(pg_param)
@@ -461,6 +462,7 @@ NSE_STAGING_BUCKET={staging_bucket}
 NSE_QUARANTINE_BUCKET={quarantine_bucket}
 NSE_LAKE_BUCKET={lake_bucket}
 NSE_GLUE_DATABASE={glue_db}
+NSE_ATHENA_WORKGROUP={athena_workgroup}
 NSE_QUEUE_PROCESS=nse-process
 NSE_QUEUE_ARTICLE_FETCH=nse-article-fetch
 NSE_QUEUE_INDEX_LIVE=nse-index-live

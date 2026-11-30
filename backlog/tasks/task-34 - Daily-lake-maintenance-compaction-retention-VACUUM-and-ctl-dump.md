@@ -26,18 +26,18 @@ Daily at 03:05 after the hourly commit (D10): compact yesterday partition into o
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 After the job, yesterday partition of each silver table has one data file
-- [ ] #2 Partitions past their retention are deleted (integration test on the local catalog)
-- [ ] #3 After VACUUM each table keeps at most 3 snapshots plus any younger than 24h
-- [ ] #4 Watermark lag, files per closed partition and snapshot count are recorded in `ops`
-- [ ] #5 A `ctl` dump lands in S3 daily and dumps older than 7 days expire
-- [ ] #6 Any AWS resource the job needs (for example an Athena workgroup) is in Terraform and tagged
+- [x] #1 After the job, yesterday partition of each silver table has one data file
+- [x] #2 Partitions past their retention are deleted (integration test on the local catalog)
+- [x] #3 After VACUUM each table keeps at most 3 snapshots plus any younger than 24h
+- [x] #4 Watermark lag, files per closed partition and snapshot count are recorded in `ops`
+- [x] #5 A `ctl` dump lands in S3 daily and dumps older than 7 days expire
+- [x] #6 Any AWS resource the job needs (for example an Athena workgroup) is in Terraform and tagged
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

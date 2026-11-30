@@ -119,6 +119,7 @@ data "aws_iam_policy_document" "node_access" {
       "athena:GetWorkGroup",
     ]
     resources = [
+      aws_athena_workgroup.nse.arn,
       "arn:aws:athena:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:workgroup/primary",
     ]
   }

@@ -87,9 +87,15 @@ class Settings(BaseSettings):
     iceberg_sql_uri: str = Field(default="sqlite:///.local-stack/iceberg/catalog.db")
     iceberg_warehouse: str = Field(default=".local-stack/iceberg/warehouse")
     iceberg_namespace: str = Field(default="silver")
+    athena_workgroup: str = Field(default="nse")
     staging_retention_days: int = Field(default=7, ge=1)
     sweeper_interval_seconds: int = Field(default=60, ge=1)
     lake_commit_interval_seconds: int = Field(default=300, ge=1)
+    lake_articles_retention_days: int = Field(default=90, ge=1)
+    lake_aliases_retention_days: int = Field(default=90, ge=1)
+    lake_bodies_retention_days: int = Field(default=30, ge=1)
+    lake_fetch_log_retention_days: int = Field(default=30, ge=1)
+    lake_rejections_retention_days: int = Field(default=30, ge=1)
 
     # Seed configuration
     seeds_dir: Path = Field(default_factory=_default_seeds_dir)

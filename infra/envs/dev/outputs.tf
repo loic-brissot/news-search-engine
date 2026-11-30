@@ -185,6 +185,11 @@ output "iceberg_warehouse_uri" {
   value       = "s3://${aws_s3_bucket.this["lake"].bucket}/${aws_glue_catalog_database.silver.name}"
 }
 
+output "athena_workgroup_name" {
+  description = "Name of the Athena workgroup used for daily Iceberg VACUUM maintenance."
+  value       = aws_athena_workgroup.nse.name
+}
+
 output "vpc_id" {
   description = "ID of the dedicated VPC for the news-search-engine node."
   value       = aws_vpc.main.id

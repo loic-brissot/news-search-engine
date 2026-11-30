@@ -282,6 +282,7 @@ def test_service_loop_runs_sweeper_every_minute_and_commits_on_schedule(
     monkeypatch.setattr(committer_mod, "_create_s3_client", lambda _cfg: _UnreachableS3())
     monkeypatch.setattr(committer_mod, "sweep_stale_intents", _fake_sweep)
     monkeypatch.setattr(LakeCommitter, "commit_pending_hours", _fake_commit_pending)
+    monkeypatch.setattr(committer_mod, "run_daily_maintenance", lambda *args, **kwargs: None)
 
     # 6 iterations at 60s sweep / 300s commit -> ticks at 0, 60, 120, 180, 240, 300s.
     rc = run_lake_committer_loop(
