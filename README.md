@@ -35,14 +35,14 @@ All workers, Postgres, and FastAPI run as Docker Compose services on a single `t
 
 ## Live Public Demo Quickstart
 
-External evaluators and agents access the service exclusively over **CloudFront HTTPS** (`https://<dist>.cloudfront.net`).
+External evaluators and agents access the service exclusively over **CloudFront HTTPS** (`https://<distribution>.cloudfront.net`).
 
 ### 1. API Quickstart (AI Agents / `curl`)
 
 Obtain the live endpoint URL (or use the URL shared with you) and query with a Bearer API key issued by the operator via `make admin`:
 
 ```bash
-export PUBLIC_URL="$(make public-url)"   # e.g. https://d1234abcd.cloudfront.net
+export PUBLIC_URL="$(make public-url)"   # live: https://<distribution>.cloudfront.net
 export API_KEY="<your-nse-api-key>"
 
 # Hybrid FTS + dense e5-small search (en / fr / de)
