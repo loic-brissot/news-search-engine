@@ -1,0 +1,524 @@
+"""Integration tests for FastAPI hybrid search API and `/healthz` (TASK-12)."""
+
+from __future__ import annotations
+
+import logging
+import math
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg import sql
+
+import nse
+from nse.admin.apikeys import create_api_key, revoke_api_key
+from nse.api import create_app
+from nse.config import Settings
+from nse.contracts import EMBEDDING_DIM, StagedArticleUpsert, SummarySource, UrlAliasInput
+from nse.embeddings import E5Embedder, build_passage_text, get_embedder
+from nse.seeds import SeedConfig, load_seed_config
+from nse.staging import stage_snapshot
+from nse.urls import resolve_or_create_article_identity
+from nse.workers.indexer import ArticleIndexer
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
+
+
+@pytest.fixture(scope="module")
+def e5_embedder() -> E5Embedder:
+    return get_embedder()
+
+
+@pytest.fixture(scope="module")
+def seed_config() -> SeedConfig:
+    return load_seed_config()
+
+
+def _index_article(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    *,
+    indexer: ArticleIndexer,
+    embedder: E5Embedder,
+    staging_bucket: str,
+    raw_url: str,
+    source_id: str,
+    lang: str,
+    title: str,
+    summary: str | None,
+    published_at: datetime,
+    canonical_url: str | None = None,
+    body_text: str | None = None,
+    embedding_override: list[float] | None = None,
+) -> str:
+    identity = resolve_or_create_article_identity(
+        pg_conn,
+        raw_url,
+        source_id=source_id,
+        first_seen_at=published_at,
+    )
+    summary_source: SummarySource = "rss" if summary is not None else "none"
+    passage = build_passage_text(
+        title,
+        summary=summary,
+        body=body_text,
+        summary_source=summary_source,
+    )
+    embedding = (
+        embedding_override
+        if embedding_override is not None
+        else embedder.embed_passage(passage.text)
+    )
+    staged = stage_snapshot(
+        pg_conn,
+        s3_client,
+        bucket=staging_bucket,
+        article_id=identity.article_id,
+        path="live",
+        staged_at=published_at,
+        build_snapshot=lambda v: StagedArticleUpsert(
+            article_id=identity.article_id,
+            version=v,
+            published_day=identity.published_day,
+            ingest_path="live",
+            source_id=source_id,
+            raw_url=identity.normalized_url,
+            canonical_url=canonical_url,
+            url_host="www.example.com",
+            categories=["News"],
+            lang=lang,
+            lang_confidence=0.98,
+            lang_source="detected",
+            title=title,
+            summary=summary,
+            summary_source=summary_source,
+            published_at=published_at,
+            published_at_source="feed",
+            first_seen_at=published_at,
+            staged_at=published_at,
+            content_quality=3 if body_text else (2 if summary else 1),
+            body_text=body_text,
+            bronze_pointer=(
+                "s3://nse-bronze/bronze/v1/kind=feed/host=www.example.com/dt=2026-11-29/1.gz"
+            ),
+            embedding_model=embedder.embedding_model,
+            embedding_input=passage.embedding_input,
+            embedding=embedding,
+            aliases=[
+                UrlAliasInput(
+                    url=identity.normalized_url,
+                    alias_hash=identity.alias_hash,
+                    kind="raw",
+                )
+            ],
+            pipeline_version=nse.__version__,
+        ),
+    )
+    res = indexer.index_staging_key(pg_conn, s3_client, staged.staging_key)
+    assert res.status == "applied"
+    return identity.article_id
+
+
+def test_healthz_and_bearer_auth_against_real_postgres(
+    pg_conn: psycopg.Connection[Any],
+    local_settings: Settings,
+    seed_config: SeedConfig,
+    e5_embedder: E5Embedder,
+) -> None:
+    app = create_app(local_settings, seed_config=seed_config, embedder=e5_embedder)
+    client = TestClient(app)
+
+    # 1. /healthz works without auth and exposes exact nse.__version__.
+    health_resp = client.get("/healthz")
+    assert health_resp.status_code == 200
+    assert health_resp.json() == {"status": "ok", "version": nse.__version__}
+
+    # 2. /v1/search without Authorization -> 401.
+    unauth = client.get("/v1/search", params={"q": "energy"})
+    assert unauth.status_code == 401
+    assert unauth.headers.get("www-authenticate") == "Bearer"
+
+    # 3. Create API key -> valid request succeeds and updates ctl.api_keys.last_used_at.
+    created = create_api_key(pg_conn, owner="integration-search-agent")
+    assert created.record.last_used_at is None
+
+    authed = client.get(
+        "/v1/search",
+        params={"q": "energy"},
+        headers={"Authorization": f"Bearer {created.raw_key}"},
+    )
+    assert authed.status_code == 200
+    assert authed.json() == {"results": [], "total_candidates": 0, "limit": 10}
+
+    with pg_conn.transaction(), pg_conn.cursor() as cur:
+        cur.execute(
+            "SELECT last_used_at FROM ctl.api_keys WHERE key_id = %s;",
+            (created.record.key_id,),
+        )
+        row = cur.fetchone()
+    assert row is not None
+    assert row[0] is not None
+
+    # 4. Revoke API key -> subsequent request gets 401.
+    revoked = revoke_api_key(pg_conn, key_id=created.record.key_id)
+    assert len(revoked) == 1
+    after_revoke = client.get(
+        "/v1/search",
+        params={"q": "energy"},
+        headers={"Authorization": f"Bearer {created.raw_key}"},
+    )
+    assert after_revoke.status_code == 401
+    assert after_revoke.headers.get("www-authenticate") == "Bearer"
+
+
+def test_hybrid_search_fields_truncation_cross_lingual_and_lang_filter(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    local_settings: Settings,
+    seed_config: SeedConfig,
+    e5_embedder: E5Embedder,
+) -> None:
+    indexer = ArticleIndexer(
+        seed_config=seed_config,
+        staging_bucket=local_settings.staging_bucket,
+    )
+    t0 = datetime(2026, 11, 29, 12, 0, 0, tzinfo=UTC)
+
+    long_rss_summary = (
+        "European electricity grid operators announced a major expansion of cross-border "
+        "renewable transmission corridors linking offshore wind farms and solar arrays "
+        "across northern and southern regions to stabilize wholesale power prices and "
+        "accelerate decarbonization milestones over the coming decade with unprecedented "
+        "public and private infrastructure financing commitments from member states."
+    )
+    assert len(long_rss_summary) > 350
+
+    body_secret = "INTERNAL_BODY_ONLY_SECRET"
+    en_article_id = _index_article(
+        pg_conn,
+        s3_client,
+        indexer=indexer,
+        embedder=e5_embedder,
+        staging_bucket=local_settings.staging_bucket,
+        raw_url="https://www.bbc.co.uk/news/articles/energy-grid-en",
+        canonical_url="https://www.bbc.com/news/articles/energy-grid-en",
+        source_id="bbc-news",
+        lang="en",
+        title="European renewable electricity grid expansion",
+        summary=long_rss_summary,
+        body_text=(
+            f"Detailed reporting on offshore wind transmission lines. {body_secret} "
+            "Engineers expect gigawatts of new interconnectors by 2030 across the North Sea."
+        ),
+        published_at=t0,
+    )
+
+    fr_article_id = _index_article(
+        pg_conn,
+        s3_client,
+        indexer=indexer,
+        embedder=e5_embedder,
+        staging_bucket=local_settings.staging_bucket,
+        raw_url="https://www.lemonde.fr/planete/article/2026/11/29/energie-solaire-eolienne",
+        source_id="le-monde",
+        lang="fr",
+        title="La production d'électricité solaire et éolienne atteint un record en France",
+        summary="Les parcs photovoltaïques et éoliens couvrent une part croissante de la demande.",
+        published_at=t0 + timedelta(minutes=10),
+    )
+
+    _index_article(
+        pg_conn,
+        s3_client,
+        indexer=indexer,
+        embedder=e5_embedder,
+        staging_bucket=local_settings.staging_bucket,
+        raw_url="https://www.spiegel.de/sport/fussball-bundesliga-ergebnisse",
+        source_id="der-spiegel",
+        lang="de",
+        title="Bundesliga Fußball Spieltag Ergebnisse in München",
+        summary="Spannendes Derby im Stadion vor ausverkauften Rängen.",
+        published_at=t0 + timedelta(minutes=20),
+    )
+
+    api_key = create_api_key(pg_conn, owner="hybrid-tester")
+    headers = {"Authorization": f"Bearer {api_key.raw_key}"}
+
+    app = create_app(local_settings, seed_config=seed_config, embedder=e5_embedder)
+    client = TestClient(app)
+
+    # 1. Search in English without lang filter: finds EN article (and FR via cross-lingual dense).
+    resp = client.get(
+        "/v1/search",
+        params={"q": "renewable solar wind electricity grid", "limit": 10},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    assert body_secret not in resp.text
+
+    payload = resp.json()
+    assert payload["limit"] == 10
+    assert payload["total_candidates"] >= 2
+    results = payload["results"]
+    assert len(results) >= 2
+
+    expected_keys = {
+        "id",
+        "url",
+        "title",
+        "summary",
+        "summary_source",
+        "source",
+        "lang",
+        "published_at",
+        "score",
+    }
+    for item in results:
+        assert set(item.keys()) == expected_keys
+        assert "body" not in item
+        assert "body_text" not in item
+        if item["summary"] is not None:
+            assert len(item["summary"]) <= 200
+
+    by_id = {item["id"]: item for item in results}
+    assert en_article_id in by_id
+    assert fr_article_id in by_id
+
+    en_item = by_id[en_article_id]
+    assert en_item["url"] == "https://www.bbc.com/news/articles/energy-grid-en"
+    assert en_item["summary_source"] == "rss"
+    assert en_item["source"] == "bbc-news"
+    assert en_item["lang"] == "en"
+    assert en_item["summary"] is not None
+    assert len(en_item["summary"]) <= 200
+    assert en_item["summary"].endswith("…")
+
+    # 2. Cross-lingual dense retrieval WITH lang=fr pushed down: English query finds French article!
+    fr_resp = client.get(
+        "/v1/search",
+        params={"q": "solar and wind electricity production in France", "lang": "fr", "limit": 5},
+        headers=headers,
+    )
+    assert fr_resp.status_code == 200
+    fr_results = fr_resp.json()["results"]
+    assert len(fr_results) == 1
+    assert fr_results[0]["id"] == fr_article_id
+    assert fr_results[0]["lang"] == "fr"
+    assert fr_results[0]["source"] == "le-monde"
+    assert fr_results[0]["url"] == (
+        "https://www.lemonde.fr/planete/article/2026/11/29/energie-solaire-eolienne"
+    )
+
+    # 3. lang=en restricts strictly to English articles.
+    en_resp = client.get(
+        "/v1/search",
+        params={"q": "electricity grid", "lang": "en"},
+        headers=headers,
+    )
+    assert en_resp.status_code == 200
+    en_results = en_resp.json()["results"]
+    assert len(en_results) == 1
+    assert all(r["lang"] == "en" for r in en_results)
+    assert en_results[0]["id"] == en_article_id
+
+    # 4. Unsupported lang returns 422.
+    bad_lang = client.get(
+        "/v1/search",
+        params={"q": "electricity", "lang": "es"},
+        headers=headers,
+    )
+    assert bad_lang.status_code == 422
+
+
+def test_hybrid_rrf_boosts_dual_branch_match_above_single_branch_matches(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    local_settings: Settings,
+    seed_config: SeedConfig,
+    e5_embedder: E5Embedder,
+) -> None:
+    indexer = ArticleIndexer(
+        seed_config=seed_config,
+        staging_bucket=local_settings.staging_bucket,
+    )
+    t0 = datetime(2026, 11, 29, 15, 0, 0, tzinfo=UTC)
+
+    query_text = "quantum cryptography breakthrough"
+    query_vec = e5_embedder.embed_query(query_text)
+
+    # Build a vector orthogonal to query_vec so a lexical-only article ranks last in dense.
+    ortho_vec = [0.0] * EMBEDDING_DIM
+    min_idx = min(range(EMBEDDING_DIM), key=lambda idx: abs(query_vec[idx]))
+    ortho_vec[min_idx] = 1.0
+    # Subtract projection onto query_vec and renormalize.
+    dot = sum(a * b for a, b in zip(ortho_vec, query_vec, strict=True))
+    ortho_vec = [a - dot * b for a, b in zip(ortho_vec, query_vec, strict=True)]
+    norm = math.sqrt(sum(v * v for v in ortho_vec))
+    ortho_vec = [v / norm for v in ortho_vec]
+
+    # Blend slightly away from query_vec for dense-rank-2 vs exact match for dense-rank-1.
+    def _blend(weight_q: float) -> list[float]:
+        w_o = math.sqrt(max(0.0, 1.0 - weight_q * weight_q))
+        raw = [weight_q * q + w_o * o for q, o in zip(query_vec, ortho_vec, strict=True)]
+        n = math.sqrt(sum(v * v for v in raw))
+        return [v / n for v in raw]
+
+    # Article A: matches BOTH lexical (rank 1: weight A + B) AND dense (rank 2).
+    dual_id = _index_article(
+        pg_conn,
+        s3_client,
+        indexer=indexer,
+        embedder=e5_embedder,
+        staging_bucket=local_settings.staging_bucket,
+        raw_url="https://www.bbc.co.uk/news/articles/rrf-dual",
+        source_id="bbc-news",
+        lang="en",
+        title="Quantum cryptography breakthrough announced by researchers",
+        summary="Quantum cryptography breakthrough achieves new security milestone.",
+        published_at=t0,
+        embedding_override=_blend(0.95),
+    )
+
+    # Article B: dense rank 1 (identical vector to query), but NO lexical overlap at all.
+    dense_only_id = _index_article(
+        pg_conn,
+        s3_client,
+        indexer=indexer,
+        embedder=e5_embedder,
+        staging_bucket=local_settings.staging_bucket,
+        raw_url="https://www.bbc.co.uk/news/articles/rrf-dense-only",
+        source_id="bbc-news",
+        lang="en",
+        title="Municipal horticulture festival opens downtown",
+        summary="Local gardeners showcase autumn flower arrangements.",
+        published_at=t0 + timedelta(minutes=5),
+        embedding_override=query_vec,
+    )
+
+    # Article C: weaker lexical match (summary weight B only -> lexical rank 2) + orthogonal vector
+    # (dense rank 3).
+    lex_only_id = _index_article(
+        pg_conn,
+        s3_client,
+        indexer=indexer,
+        embedder=e5_embedder,
+        staging_bucket=local_settings.staging_bucket,
+        raw_url="https://www.bbc.co.uk/news/articles/rrf-lex-only",
+        source_id="bbc-news",
+        lang="en",
+        title="Weekly laboratory digest",
+        summary="Brief note on a quantum cryptography breakthrough.",
+        published_at=t0 + timedelta(minutes=10),
+        embedding_override=ortho_vec,
+    )
+
+    api_key = create_api_key(pg_conn, owner="rrf-tester")
+    app = create_app(local_settings, seed_config=seed_config, embedder=e5_embedder)
+    client = TestClient(app)
+
+    resp = client.get(
+        "/v1/search",
+        params={"q": query_text, "lang": "en", "limit": 10},
+        headers={"Authorization": f"Bearer {api_key.raw_key}"},
+    )
+    assert resp.status_code == 200
+    results = resp.json()["results"]
+    assert len(results) == 3
+
+    # Exact RRF (k = 60) ranking:
+    # 1. dual_id:      lex rank 1 + dense rank 2 -> 1/61 + 1/62
+    # 2. lex_only_id:  lex rank 2 + dense rank 3 -> 1/62 + 1/63
+    # 3. dense_only_id: dense rank 1 only        -> 1/61
+    assert [r["id"] for r in results] == [dual_id, lex_only_id, dense_only_id]
+    assert results[0]["score"] == pytest.approx(1.0 / 61.0 + 1.0 / 62.0)
+    assert results[1]["score"] == pytest.approx(1.0 / 62.0 + 1.0 / 63.0)
+    assert results[2]["score"] == pytest.approx(1.0 / 61.0)
+
+
+def test_raw_query_is_never_logged_or_stored_in_any_postgres_table(
+    pg_conn: psycopg.Connection[Any],
+    s3_client: S3Client,
+    local_settings: Settings,
+    seed_config: SeedConfig,
+    e5_embedder: E5Embedder,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sentinel = "SECRET_RAW_QUERY_SENTINEL_INT_987654"
+
+    indexer = ArticleIndexer(
+        seed_config=seed_config,
+        staging_bucket=local_settings.staging_bucket,
+    )
+    _index_article(
+        pg_conn,
+        s3_client,
+        indexer=indexer,
+        embedder=e5_embedder,
+        staging_bucket=local_settings.staging_bucket,
+        raw_url="https://www.bbc.co.uk/news/articles/privacy-check",
+        source_id="bbc-news",
+        lang="en",
+        title="European central bank holds interest rates steady",
+        summary="Policymakers cite moderating inflation figures.",
+        published_at=datetime(2026, 11, 29, 16, 0, 0, tzinfo=UTC),
+    )
+
+    api_key = create_api_key(pg_conn, owner="privacy-tester")
+    app = create_app(local_settings, seed_config=seed_config, embedder=e5_embedder)
+    client = TestClient(app)
+
+    caplog.set_level(logging.DEBUG)
+    for logger_name in ("nse", "nse.api", "fastapi", "uvicorn"):
+        caplog.set_level(logging.DEBUG, logger=logger_name)
+
+    client_loggers = [logging.getLogger(name) for name in ("httpx", "httpx2", "httpcore")]
+    prev_disabled = [lg.disabled for lg in client_loggers]
+    for lg in client_loggers:
+        lg.disabled = True
+    try:
+        resp = client.get(
+            "/v1/search",
+            params={"q": sentinel},
+            headers={"Authorization": f"Bearer {api_key.raw_key}"},
+        )
+        assert resp.status_code == 200
+        assert sentinel not in resp.text
+    finally:
+        for lg, prev in zip(client_loggers, prev_disabled, strict=True):
+            lg.disabled = prev
+
+    # 1. Never logged in any captured server log record.
+    for record in caplog.records:
+        assert sentinel not in record.getMessage()
+        assert sentinel not in repr(record.args)
+        assert sentinel not in repr(record.__dict__)
+
+    # 2. Never stored in ANY table across ctl, serve, or ops schemas in Postgres.
+    with pg_conn.transaction(), pg_conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT n.nspname, c.relname
+            FROM pg_class AS c
+            JOIN pg_namespace AS n ON n.oid = c.relnamespace
+            WHERE c.relkind = 'r'
+              AND n.nspname IN ('ctl', 'serve', 'ops')
+            ORDER BY n.nspname, c.relname;
+            """
+        )
+        tables = [(str(row[0]), str(row[1])) for row in cur.fetchall()]
+        assert tables
+
+        for schema_name, table_name in tables:
+            cur.execute(
+                sql.SQL("SELECT t::text FROM {}.{} AS t;").format(
+                    sql.Identifier(schema_name),
+                    sql.Identifier(table_name),
+                )
+            )
+            for (row_text,) in cur.fetchall():
+                assert sentinel not in str(row_text), (
+                    f"Raw query sentinel leaked into {schema_name}.{table_name}!"
+                )

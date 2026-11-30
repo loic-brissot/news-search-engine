@@ -1,0 +1,224 @@
+"""Minimal FastAPI hybrid search API and `/healthz` endpoint (D4, D11, D12, D14, D15, D16)."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+import time
+from collections.abc import Awaitable, Callable
+from typing import Annotated
+
+import psycopg
+import uvicorn
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, ConfigDict
+
+import nse
+from nse.admin.apikeys import verify_api_key
+from nse.api.search import (
+    DEFAULT_SEARCH_LIMIT,
+    MAX_SEARCH_LIMIT,
+    SearchResponse,
+    hybrid_search,
+)
+from nse.config import Settings, get_settings
+from nse.embeddings.e5 import Embedder, get_embedder
+from nse.seeds import SeedConfig, load_seed_config
+
+logger = logging.getLogger("nse.api")
+
+_UNAUTHORIZED_HEADERS = {"WWW-Authenticate": "Bearer"}
+
+
+class HealthResponse(BaseModel):
+    """Unauthenticated liveness response exposing package version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: str
+    version: str
+
+
+def _extract_bearer_token(authorization: str | None) -> str | None:
+    """Extract a non-empty Bearer token from an `Authorization` header, or `None`."""
+    if not authorization:
+        return None
+    scheme, sep, rest = authorization.strip().partition(" ")
+    if not sep or scheme.lower() != "bearer":
+        return None
+    token = rest.strip()
+    if not token or any(ch.isspace() for ch in token):
+        return None
+    return token
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    seed_config: SeedConfig | None = None,
+    embedder: Embedder | None = None,
+) -> FastAPI:
+    """Construct the FastAPI application for `/healthz` and `/v1/search`."""
+    cfg = settings or get_settings()
+    resolved_seeds = seed_config or load_seed_config(cfg.seeds_dir)
+
+    app = FastAPI(
+        title="News Search Engine API",
+        version=nse.__version__,
+    )
+
+    def _resolve_embedder() -> Embedder:
+        if embedder is not None:
+            return embedder
+        return get_embedder(cfg.embedding_model_dir)
+
+    @app.middleware("http")
+    async def _structured_request_logging(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        """Log method, path, status code, and latency only — NEVER query strings or auth."""
+        start = time.perf_counter()
+        status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            return response
+        finally:
+            duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
+            # Privacy invariant (D15, §4.4): log ONLY `request.url.path`, never `request.url.query`,
+            # raw query text `q`, or the `Authorization` header.
+            logger.info(
+                "http_request method=%s path=%s status_code=%d duration_ms=%.2f",
+                request.method,
+                request.url.path,
+                status_code,
+                duration_ms,
+                extra={
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status_code": status_code,
+                    "duration_ms": duration_ms,
+                },
+            )
+
+    @app.get("/healthz", response_model=HealthResponse)
+    async def healthz() -> HealthResponse:
+        """Return service health and `pyproject.toml` version without authentication."""
+        return HealthResponse(status="ok", version=nse.__version__)
+
+    @app.get("/v1/search", response_model=SearchResponse)
+    def search(
+        q: Annotated[str | None, Query(description="Search query text.")] = None,
+        lang: Annotated[
+            str | None,
+            Query(description="Optional ISO language filter configured in seeds/languages.yaml."),
+        ] = None,
+        limit: Annotated[
+            int,
+            Query(ge=1, le=MAX_SEARCH_LIMIT, description="Maximum results to return (1..50)."),
+        ] = DEFAULT_SEARCH_LIMIT,
+        authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+    ) -> SearchResponse:
+        """Hybrid lexical + dense article search with RRF (k=60) behind Bearer API key auth."""
+        token = _extract_bearer_token(authorization)
+        if token is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Missing or invalid Bearer API key.",
+                headers=_UNAUTHORIZED_HEADERS,
+            )
+
+        with psycopg.connect(cfg.database_url) as conn:
+            api_key_record = verify_api_key(conn, token)
+            if api_key_record is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid or revoked Bearer API key.",
+                    headers=_UNAUTHORIZED_HEADERS,
+                )
+
+            # Validate search parameters after authentication so unauthenticated requests
+            # consistently receive 401 rather than 422, and never echo raw `q` in error details.
+            if q is None or not q.strip():
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Query parameter 'q' must be a non-empty string.",
+                )
+
+            normalized_lang: str | None = None
+            if lang is not None:
+                normalized_lang = lang.strip().lower()
+                if normalized_lang not in resolved_seeds.supported_languages:
+                    supported = ", ".join(sorted(resolved_seeds.supported_languages))
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail=f"Unsupported language filter. Supported languages: {supported}.",
+                    )
+
+            active_embedder = _resolve_embedder()
+            return hybrid_search(
+                conn,
+                query=q,
+                embedder=active_embedder,
+                seed_config=resolved_seeds,
+                lang=normalized_lang,
+                limit=limit,
+            )
+
+    return app
+
+
+def run_api_server(
+    settings: Settings | None = None,
+    *,
+    host: str | None = None,
+    port: int | None = None,
+) -> int:
+    """Run the FastAPI server with uvicorn (`access_log=False` to never log `?q=...`)."""
+    cfg = settings or get_settings()
+    effective_host = host if host is not None else cfg.api_host
+    effective_port = port if port is not None else cfg.api_port
+    app = create_app(cfg)
+    uvicorn.run(
+        app,
+        host=effective_host,
+        port=effective_port,
+        access_log=False,
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for `nse api`."""
+    cfg = get_settings()
+    parser = argparse.ArgumentParser(
+        prog="nse api",
+        description="Run the News Search Engine FastAPI search server.",
+    )
+    parser.add_argument(
+        "--host",
+        default=cfg.api_host,
+        help="Host interface to bind (default from NSE_API_HOST).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=cfg.api_port,
+        help="TCP port to bind (default from NSE_API_PORT).",
+    )
+    args = parser.parse_args(argv)
+    return run_api_server(cfg, host=args.host, port=args.port)
+
+
+__all__ = [
+    "HealthResponse",
+    "create_app",
+    "main",
+    "run_api_server",
+]
+
+
+if __name__ == "__main__":
+    sys.exit(main())
