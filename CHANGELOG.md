@@ -8,6 +8,17 @@ as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning--releases).
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-11-30
+
+### Added
+- Public CloudFront HTTPS distribution (`*.cloudfront.net`) forwarding `/v1/*`, `/healthz`, and `/` with dynamic caching disabled, `Authorization` and query-string forwarding, and `make public-url` (#50)
+- CloudFront-only EC2 origin security group (AWS managed prefix list) and Terraform-managed `/nse/origin_verify_secret` custom header injection (#50)
+- Constant-time `X-Origin-Verify` header enforcement (`HTTP 403` on mismatch/missing) and per-API-key / per-IP token-bucket rate limiting (`HTTP 429` with `Retry-After`) in FastAPI (#51)
+- External evaluator sharing workflow: `make rotate-ui-credentials` (SSM + atomic `.env` update without Terraform redeploy), public HTTPS checks in `make smoke`, and [`docs/runbooks/public-sharing.md`](docs/runbooks/public-sharing.md) (#52)
+
+### Changed
+- Polished `README.md` for public portfolio release with end-to-end Mermaid diagram, live CloudFront quickstart, concrete `src/nse/` engineering-pillar pointers, measured AWS M4/M5 results, security boundary, and Tier 1–3 evolution path (#53)
+
 ## [4.0.0] - 2026-11-30
 
 ### Added
@@ -75,7 +86,8 @@ as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning--releases).
 - Hourly PyIceberg lake committer with per-table `nse.staging_watermark` snapshots, `lake_gap` guard, and embedded staging-intent sweeper (#13)
 - Full M0 local Compose stack (`make dev`), end-to-end vertical-slice integration test, and `v0.0.0` release (#14)
 
-[Unreleased]: https://github.com/loic-brissot/news-search-engine/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/loic-brissot/news-search-engine/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v1.0.0...v2.0.0
