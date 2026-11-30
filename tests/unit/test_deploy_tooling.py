@@ -71,6 +71,7 @@ def test_compose_yaml_structure_limits_logging_and_aws_env() -> None:
         "postgres",
         "migrate",
         "feed-poller",
+        "article-fetcher",
         "processor",
         "indexer",
         "lake-committer",
@@ -379,6 +380,7 @@ def _healthy_probe() -> dict[str, Any]:
     ps_rows = [
         {"Service": "postgres", "State": "running", "Health": "healthy"},
         {"Service": "feed-poller", "State": "running", "Health": ""},
+        {"Service": "article-fetcher", "State": "running", "Health": ""},
         {"Service": "processor", "State": "running", "Health": ""},
         {"Service": "indexer", "State": "running", "Health": ""},
         {"Service": "lake-committer", "State": "running", "Health": ""},
@@ -437,6 +439,7 @@ def test_smoke_fails_on_unhealthy_container_dlq_healthz_or_search_auth() -> None
         [
             {"Service": "postgres", "State": "running", "Health": "unhealthy"},
             {"Service": "feed-poller", "State": "running", "Health": ""},
+            {"Service": "article-fetcher", "State": "running", "Health": ""},
             {"Service": "processor", "State": "exited", "Health": ""},
             {"Service": "indexer", "State": "running", "Health": ""},
             {"Service": "lake-committer", "State": "running", "Health": ""},

@@ -249,6 +249,18 @@
           "default": null,
           "title": "Final Url"
         },
+        "http_charset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Http Charset"
+        },
         "http_status": {
           "anyOf": [
             {

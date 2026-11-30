@@ -26,6 +26,7 @@ AWS_REGION = "eu-west-1"
 EXPECTED_COMPOSE_SERVICES: tuple[str, ...] = (
     "postgres",
     "feed-poller",
+    "article-fetcher",
     "processor",
     "indexer",
     "lake-committer",

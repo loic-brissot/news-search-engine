@@ -42,6 +42,7 @@ class ProcessMessage(BaseModel):
     fetched_at: AwareDatetime | None = None
     http_status: int | None = Field(default=None, ge=100, le=599)
     content_type: str | None = None
+    http_charset: str | None = None
     emitted_key: str | None = None
 
 

@@ -11,14 +11,12 @@ from nse.api.app import main as api_main
 from nse.db.migrate import main as migrate_main
 from nse.lake.committer import main as lake_committer_main
 from nse.local_stack import main as local_stack_main
+from nse.workers.article_fetcher import main as article_fetcher_main
 from nse.workers.feed_poller import main as feed_poller_main
 from nse.workers.indexer import main as indexer_main
 from nse.workers.processor import main as processor_main
 
-PLANNED_ROLES = (
-    "article-fetcher",
-    "backfill",
-)
+PLANNED_ROLES = ("backfill",)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
             "bootstrap",
             "api",
             "feed-poller",
+            "article-fetcher",
             "processor",
             "indexer",
             "lake-committer",
@@ -64,6 +63,8 @@ def main(argv: list[str] | None = None) -> int:
         return api_main(args.role_args)
     if args.role == "feed-poller":
         return feed_poller_main(args.role_args)
+    if args.role == "article-fetcher":
+        return article_fetcher_main(args.role_args)
     if args.role == "processor":
         return processor_main(args.role_args)
     if args.role == "indexer":

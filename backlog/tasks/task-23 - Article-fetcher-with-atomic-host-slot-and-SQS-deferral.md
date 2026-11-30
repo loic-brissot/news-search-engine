@@ -27,17 +27,17 @@ Phase 2 fetches the article page (D5). When the host slot is taken, the message 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Two fetches for the same host start at least the host delay apart, with any number of fetcher tasks (politeness integration test)
-- [ ] #2 A deferred message is re-sent with `DelaySeconds = min(wait, 900)` and never moves to the DLQ (integration test)
-- [ ] #3 The 13th deferral drops the fetch with reason `host_budget_exceeded`
-- [ ] #4 Robots-disallowed, TDM-reserved, blocked or breaker-open hosts are not fetched
-- [ ] #5 Page bytes are stored at `bronze/v1/kind=article/host={host}/dt={day}/{sha256}.gz`, then one process message carries article_id, raw_url, final URL and bronze pointer
+- [x] #1 Two fetches for the same host start at least the host delay apart, with any number of fetcher tasks (politeness integration test)
+- [x] #2 A deferred message is re-sent with `DelaySeconds = min(wait, 900)` and never moves to the DLQ (integration test)
+- [x] #3 The 13th deferral drops the fetch with reason `host_budget_exceeded`
+- [x] #4 Robots-disallowed, TDM-reserved, blocked or breaker-open hosts are not fetched
+- [x] #5 Page bytes are stored at `bronze/v1/kind=article/host={host}/dt={day}/{sha256}.gz`, then one process message carries article_id, raw_url, final URL and bronze pointer
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

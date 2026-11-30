@@ -36,6 +36,14 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  article-fetcher:
+    <<: *nse-service
+    command: ["article-fetcher"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   processor:
     <<: *nse-service
     command: ["processor"]
