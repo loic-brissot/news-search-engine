@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hmac
 import logging
 import sys
 import time
@@ -14,12 +15,13 @@ from typing import Annotated, Any, cast
 import psycopg
 import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Path, Query, Request, Response, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 import nse
 from nse.admin.apikeys import verify_api_key
 from nse.api.cache import SearchCache
+from nse.api.ratelimit import TokenBucketRateLimiter, hash_api_key_bucket_id
 from nse.api.search import (
     DEFAULT_RECENCY_BIAS,
     DEFAULT_SEARCH_LIMIT,
@@ -73,6 +75,18 @@ def _extract_bearer_token(authorization: str | None) -> str | None:
     return token
 
 
+def _extract_client_ip(request: Request) -> str:
+    """Extract client IP from `X-Forwarded-For` (CloudFront) or peer socket address."""
+    forwarded_for = request.headers.get("X-Forwarded-For", "")
+    if forwarded_for:
+        first_ip = forwarded_for.split(",", 1)[0].strip()
+        if first_ip:
+            return first_ip
+    if request.client is not None and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -81,6 +95,8 @@ def create_app(
     sqs_client: Any | None = None,
     metrics_publisher: CloudWatchMetricsPublisher | None = None,
     search_cache: SearchCache | None = None,
+    api_rate_limiter: TokenBucketRateLimiter | None = None,
+    ip_rate_limiter: TokenBucketRateLimiter | None = None,
 ) -> FastAPI:
     """Construct the FastAPI application for `/healthz`, `/v1/search`, and `/v1/stats`."""
     cfg = settings or get_settings()
@@ -92,6 +108,15 @@ def create_app(
         embedding_ttl_seconds=cfg.query_embedding_cache_ttl_seconds,
         embedding_maxsize=cfg.query_embedding_cache_maxsize,
     )
+    active_api_limiter = api_rate_limiter or TokenBucketRateLimiter(
+        rate_per_minute=cfg.rate_limit_api_per_minute if cfg.rate_limit_enabled else 0.0,
+        burst=cfg.rate_limit_api_burst,
+    )
+    active_ip_limiter = ip_rate_limiter or TokenBucketRateLimiter(
+        rate_per_minute=cfg.rate_limit_ip_per_minute if cfg.rate_limit_enabled else 0.0,
+        burst=cfg.rate_limit_ip_burst,
+    )
+    expected_origin_secret = cfg.origin_verify_secret.strip()
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -107,12 +132,54 @@ def create_app(
         lifespan=_lifespan,
     )
     app.state.search_cache = active_cache
+    app.state.api_rate_limiter = active_api_limiter
+    app.state.ip_rate_limiter = active_ip_limiter
     templates = create_ui_templates()
 
     def _resolve_embedder() -> Embedder:
         if embedder is not None:
             return embedder
         return get_embedder(cfg.embedding_model_dir)
+
+    @app.middleware("http")
+    async def _origin_verify_and_rate_limit(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        """Enforce CloudFront `X-Origin-Verify` and per-key / per-IP token-bucket limits."""
+        if expected_origin_secret:
+            provided_secret = request.headers.get("X-Origin-Verify")
+            if not provided_secret or not hmac.compare_digest(
+                provided_secret.encode("utf-8"),
+                expected_origin_secret.encode("utf-8"),
+            ):
+                return JSONResponse(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    content={"detail": "Forbidden."},
+                )
+
+        if cfg.rate_limit_enabled:
+            bearer_token = (
+                _extract_bearer_token(request.headers.get("Authorization"))
+                if request.url.path.startswith("/v1/")
+                else None
+            )
+            if bearer_token is not None:
+                allowed, retry_after = active_api_limiter.consume(
+                    hash_api_key_bucket_id(bearer_token)
+                )
+            else:
+                client_ip = _extract_client_ip(request)
+                allowed, retry_after = active_ip_limiter.consume(f"ip:{client_ip}")
+
+            if not allowed:
+                return JSONResponse(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    content={"detail": "Rate limit exceeded."},
+                    headers={"Retry-After": str(retry_after)},
+                )
+
+        return await call_next(request)
 
     @app.middleware("http")
     async def _structured_request_logging(

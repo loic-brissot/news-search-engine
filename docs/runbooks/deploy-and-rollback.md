@@ -72,10 +72,10 @@ For direct operator/local-agent access without going through CloudFront, forward
 make tunnel
 ```
 
-While the tunnel is open in one terminal, verify locally:
+While the tunnel is open in one terminal, verify locally (passing `X-Origin-Verify` from SSM `/nse/origin_verify_secret` when `NSE_ORIGIN_VERIFY_SECRET` is configured on the node):
 
 ```bash
-curl -s http://localhost:8000/healthz
+curl -s -H "X-Origin-Verify: $(aws ssm get-parameter --region eu-west-1 --name /nse/origin_verify_secret --with-decryption --query 'Parameter.Value' --output text)" http://localhost:8000/healthz
 ```
 
 ---

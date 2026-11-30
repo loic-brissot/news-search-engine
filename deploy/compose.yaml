@@ -201,10 +201,11 @@ services:
     restart: unless-stopped
     environment:
       <<: *nse-env
+      NSE_ORIGIN_VERIFY_SECRET: "${NSE_ORIGIN_VERIFY_SECRET:?NSE_ORIGIN_VERIFY_SECRET is required}"
       NSE_UI_BASIC_AUTH_USERNAME: "${NSE_UI_BASIC_AUTH_USERNAME:?NSE_UI_BASIC_AUTH_USERNAME is required}"
       NSE_UI_BASIC_AUTH_PASSWORD: "${NSE_UI_BASIC_AUTH_PASSWORD:?NSE_UI_BASIC_AUTH_PASSWORD is required}"
     ports:
-      - "127.0.0.1:8000:8000"
+      - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -214,7 +215,7 @@ services:
           "CMD",
           "python",
           "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')",
+          "import os, urllib.request; req = urllib.request.Request('http://127.0.0.1:8000/healthz', headers={'X-Origin-Verify': os.environ.get('NSE_ORIGIN_VERIFY_SECRET', '')}); urllib.request.urlopen(req)",
         ]
       interval: 10s
       timeout: 5s

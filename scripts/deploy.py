@@ -483,6 +483,9 @@ def build_remote_deploy_commands(
     pg_param = str(tf_outputs["ssm_postgres_password_parameter"])
     ui_user_param = str(tf_outputs["ssm_ui_username_parameter"])
     ui_pass_param = str(tf_outputs["ssm_ui_password_parameter"])
+    origin_verify_param = str(
+        tf_outputs.get("ssm_origin_verify_secret_parameter") or "/nse/origin_verify_secret"
+    )
     bronze_bucket = str(tf_outputs["bronze_bucket_name"])
     staging_bucket = str(tf_outputs["staging_bucket_name"])
     quarantine_bucket = str(tf_outputs["quarantine_bucket_name"])
@@ -494,6 +497,7 @@ def build_remote_deploy_commands(
     q_pg = shlex.quote(pg_param)
     q_ui_user = shlex.quote(ui_user_param)
     q_ui_pass = shlex.quote(ui_pass_param)
+    q_origin_verify = shlex.quote(origin_verify_param)
     q_registry = shlex.quote(ecr_registry)
 
     script = f"""set -euo pipefail
@@ -509,12 +513,15 @@ UI_USER="$(aws ssm get-parameter --region {q_region} --name {q_ui_user} \\
   --with-decryption --query 'Parameter.Value' --output text)"
 UI_PASS="$(aws ssm get-parameter --region {q_region} --name {q_ui_pass} \\
   --with-decryption --query 'Parameter.Value' --output text)"
+ORIGIN_VERIFY_SECRET="$(aws ssm get-parameter --region {q_region} --name {q_origin_verify} \\
+  --with-decryption --query 'Parameter.Value' --output text)"
 umask 077
 cat >/opt/nse/.env.tmp <<ENV_EOF
 NSE_IMAGE={image_uri}
 NSE_POSTGRES_USER=nse
 NSE_POSTGRES_PASSWORD=${{PG_PASS}}
 NSE_POSTGRES_DB=nse
+NSE_ORIGIN_VERIFY_SECRET=${{ORIGIN_VERIFY_SECRET}}
 NSE_UI_BASIC_AUTH_USERNAME=${{UI_USER}}
 NSE_UI_BASIC_AUTH_PASSWORD=${{UI_PASS}}
 NSE_AWS_REGION={region}
@@ -531,7 +538,7 @@ NSE_QUEUE_INDEX_BACKFILL=nse-index-backfill
 ENV_EOF
 chmod 600 /opt/nse/.env.tmp
 mv /opt/nse/.env.tmp /opt/nse/.env
-unset PG_PASS UI_USER UI_PASS
+unset PG_PASS UI_USER UI_PASS ORIGIN_VERIFY_SECRET
 
 aws ecr get-login-password --region {q_region} \\
   | docker login --username AWS --password-stdin {q_registry}

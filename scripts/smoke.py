@@ -340,12 +340,34 @@ def run_cmd(args):
 
 compose_base = ["docker", "compose", "-f", "/opt/nse/compose.yaml", "--env-file", "/opt/nse/.env"]
 
+def _read_env_file(path):
+    values = {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                values[k.strip()] = v.strip()
+    except FileNotFoundError:
+        pass
+    return values
+
+env_values = _read_env_file("/opt/nse/.env")
+origin_verify_secret = env_values.get("NSE_ORIGIN_VERIFY_SECRET", "")
+origin_headers = {"X-Origin-Verify": origin_verify_secret} if origin_verify_secret else {}
+
 healthz_status = 0
 healthz_payload = None
 healthz_error = None
 for attempt in range(10):
     try:
-        with urllib.request.urlopen("http://127.0.0.1:8000/healthz", timeout=5) as resp:
+        healthz_req = urllib.request.Request(
+            "http://127.0.0.1:8000/healthz",
+            headers=dict(origin_headers),
+        )
+        with urllib.request.urlopen(healthz_req, timeout=5) as resp:
             healthz_status = resp.status
             healthz_payload = json.loads(resp.read().decode("utf-8"))
             healthz_error = None
@@ -391,9 +413,10 @@ except FileNotFoundError:
     api_key = ""
 
 def call_api(path, token):
+    headers = {"Authorization": f"Bearer {token}", **origin_headers}
     req = urllib.request.Request(
         f"http://127.0.0.1:8000{path}",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
@@ -446,21 +469,6 @@ if api_key:
 else:
     stats_error = "No smoke API key available for /v1/stats."
 
-def _read_env_file(path):
-    values = {}
-    try:
-        with open(path, "r", encoding="utf-8") as fh:
-            for raw_line in fh:
-                line = raw_line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                values[k.strip()] = v.strip()
-    except FileNotFoundError:
-        pass
-    return values
-
-env_values = _read_env_file("/opt/nse/.env")
 ui_user = env_values.get("NSE_UI_BASIC_AUTH_USERNAME", "")
 ui_pass = env_values.get("NSE_UI_BASIC_AUTH_PASSWORD", "")
 
@@ -470,7 +478,11 @@ ui_has_form = False
 ui_error = None
 
 try:
-    with urllib.request.urlopen("http://127.0.0.1:8000/", timeout=10) as resp:
+    ui_unauth_req = urllib.request.Request(
+        "http://127.0.0.1:8000/",
+        headers=dict(origin_headers),
+    )
+    with urllib.request.urlopen(ui_unauth_req, timeout=10) as resp:
         ui_unauth_status = resp.status
 except urllib.error.HTTPError as exc:
     ui_unauth_status = exc.code
@@ -483,7 +495,7 @@ if ui_user and ui_pass:
     token = base64.b64encode(f"{ui_user}:{ui_pass}".encode("utf-8")).decode("ascii")
     ui_req = urllib.request.Request(
         "http://127.0.0.1:8000/",
-        headers={"Authorization": f"Basic {token}"},
+        headers={"Authorization": f"Basic {token}", **origin_headers},
     )
     try:
         with urllib.request.urlopen(ui_req, timeout=10) as resp:

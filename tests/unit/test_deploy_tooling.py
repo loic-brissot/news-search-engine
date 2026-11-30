@@ -142,10 +142,11 @@ def test_compose_yaml_structure_limits_logging_and_aws_env() -> None:
     assert "shared_buffers=512MB" in pg["command"]
     assert "healthcheck" in pg
 
-    # API specifics: localhost-only binding + healthcheck on /healthz
+    # API specifics: port 8000 exposed for CloudFront (SG-restricted) + healthcheck on /healthz
     api = services["api"]
-    assert api["ports"] == ["127.0.0.1:8000:8000"]
+    assert api["ports"] == ["8000:8000"]
     assert "/healthz" in " ".join(api["healthcheck"]["test"])
+    assert "X-Origin-Verify" in " ".join(api["healthcheck"]["test"])
 
 
 # ---------------------------------------------------------------------------
@@ -301,6 +302,7 @@ def test_build_remote_deploy_commands_sequence_and_secret_hygiene() -> None:
             "ssm_postgres_password_parameter": "/nse/postgres_password",
             "ssm_ui_username_parameter": "/nse/ui_basic_auth_username",
             "ssm_ui_password_parameter": "/nse/ui_basic_auth_password",
+            "ssm_origin_verify_secret_parameter": "/nse/origin_verify_secret",
             "bronze_bucket_name": "nse-bronze-123-eu-west-1",
             "staging_bucket_name": "nse-staging-123-eu-west-1",
             "quarantine_bucket_name": "nse-quarantine-123-eu-west-1",
@@ -311,6 +313,9 @@ def test_build_remote_deploy_commands_sequence_and_secret_hygiene() -> None:
     script = "\n".join(cmds)
     assert "set +x" in script
     assert "chmod 600 /opt/nse/.env.tmp" in script
+    assert "/nse/origin_verify_secret" in script
+    assert "NSE_ORIGIN_VERIFY_SECRET=${ORIGIN_VERIFY_SECRET}" in script
+    assert "unset PG_PASS UI_USER UI_PASS ORIGIN_VERIFY_SECRET" in script
     assert "docker compose -f /opt/nse/compose.yaml --env-file /opt/nse/.env pull" in script
     assert "up -d postgres" in script
     assert "run --rm migrate" in script
@@ -755,9 +760,10 @@ def test_ui_credentials_and_admin_remote_helpers(
     assert "UI Basic Auth Username: nse" in out
     assert "UI Basic Auth Password: ssm-pass-123" in out
 
-    # Compose api service wires Basic auth env vars
+    # Compose api service wires Basic auth and origin-verify env vars
     compose_data = yaml.safe_load(COMPOSE_PATH.read_text(encoding="utf-8"))
     api_env = compose_data["services"]["api"]["environment"]
+    assert "NSE_ORIGIN_VERIFY_SECRET" in api_env
     assert "NSE_UI_BASIC_AUTH_USERNAME" in api_env
     assert "NSE_UI_BASIC_AUTH_PASSWORD" in api_env
 

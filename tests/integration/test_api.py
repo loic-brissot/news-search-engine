@@ -885,3 +885,87 @@ def test_host_cap_cursor_pagination_sort_and_article_by_id(
             == "deleted"
         )
         assert client.get(f"/v1/articles/{target_id}", headers=headers).status_code == 404
+
+
+def test_origin_verify_rate_limit_and_credential_boundary_integration(
+    pg_conn: psycopg.Connection[Any],
+    local_settings: Settings,
+    seed_config: SeedConfig,
+    e5_embedder: E5Embedder,
+) -> None:
+    """TASK-50: origin verify (403), per-key rate limit (429), and auth boundaries."""
+    import base64
+
+    from nse.api import TokenBucketRateLimiter
+
+    origin_secret = "integration-origin-secret-xyz"
+    settings = local_settings.model_copy(
+        update={
+            "origin_verify_secret": origin_secret,
+            "ui_basic_auth_username": "nse",
+            "ui_basic_auth_password": "ui-password-int",
+        }
+    )
+    api_limiter = TokenBucketRateLimiter(rate_per_minute=60.0, burst=2)
+    ip_limiter = TokenBucketRateLimiter(rate_per_minute=60.0, burst=5)
+    app = create_app(
+        settings,
+        seed_config=seed_config,
+        embedder=e5_embedder,
+        api_rate_limiter=api_limiter,
+        ip_rate_limiter=ip_limiter,
+    )
+
+    key_a = create_api_key(pg_conn, owner="rate-limit-a")
+    key_b = create_api_key(pg_conn, owner="rate-limit-b")
+    cf_headers = {"X-Origin-Verify": origin_secret}
+    basic_token = base64.b64encode(b"nse:ui-password-int").decode("ascii")
+
+    with TestClient(app) as client:
+        # 1. Missing or bad X-Origin-Verify -> 403
+        assert client.get("/healthz").status_code == 403
+        assert client.get("/v1/search", params={"q": "news"}).status_code == 403
+        assert client.get("/healthz", headers={"X-Origin-Verify": "wrong"}).status_code == 403
+
+        # 2. Valid X-Origin-Verify + auth boundaries
+        assert client.get("/healthz", headers=cf_headers).status_code == 200
+        assert client.get("/v1/stats", headers=cf_headers).status_code == 401
+        assert client.get("/", headers=cf_headers).status_code == 401
+        assert (
+            client.get(
+                "/",
+                headers={**cf_headers, "Authorization": f"Basic {basic_token}"},
+            ).status_code
+            == 200
+        )
+
+        # 3. No HTTP credential management routes
+        resp_apikeys = client.post("/v1/apikeys", headers=cf_headers, json={"owner": "x"})
+        assert resp_apikeys.status_code == 404
+
+        # 4. Per-API-key rate limit burst -> 429 with Retry-After on key A; key B still 200
+        for _ in range(2):
+            assert (
+                client.get(
+                    "/v1/search",
+                    params={"q": "news"},
+                    headers={**cf_headers, "Authorization": f"Bearer {key_a.raw_key}"},
+                ).status_code
+                == 200
+            )
+        r_429 = client.get(
+            "/v1/search",
+            params={"q": "news"},
+            headers={**cf_headers, "Authorization": f"Bearer {key_a.raw_key}"},
+        )
+        assert r_429.status_code == 429
+        assert int(r_429.headers["Retry-After"]) >= 1
+
+        assert (
+            client.get(
+                "/v1/search",
+                params={"q": "news"},
+                headers={**cf_headers, "Authorization": f"Bearer {key_b.raw_key}"},
+            ).status_code
+            == 200
+        )
