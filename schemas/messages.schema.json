@@ -296,6 +296,11 @@
           "title": "Raw Url",
           "type": "string"
         },
+        "recheck": {
+          "default": false,
+          "title": "Recheck",
+          "type": "boolean"
+        },
         "schema_version": {
           "default": 2,
           "minimum": 1,

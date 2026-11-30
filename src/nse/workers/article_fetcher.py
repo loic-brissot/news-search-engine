@@ -699,6 +699,7 @@ class ArticleFetcher:
             http_status=status_code,
             content_type=cleaned_content_type,
             http_charset=http_charset,
+            recheck=message.recheck,
             emitted_key=compute_emitted_page_key(message.article_id, body_sha256),
         )
         sqs_client.send_message(

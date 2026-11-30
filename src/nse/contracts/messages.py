@@ -43,6 +43,7 @@ class ProcessMessage(BaseModel):
     http_status: int | None = Field(default=None, ge=100, le=599)
     content_type: str | None = None
     http_charset: str | None = None
+    recheck: bool = False
     emitted_key: str | None = None
 
 

@@ -12,11 +12,11 @@ from pydantic import BaseModel, ConfigDict
 from nse.contracts.snapshots import SummarySource
 from nse.embeddings.e5 import Embedder
 from nse.seeds import SeedConfig
+from nse.staging.merge import MAX_SUMMARY_CHARS, truncate_summary
 from nse.workers.indexer import format_halfvec_literal
 
 CANDIDATE_LIMIT: int = 100
 RRF_K: int = 60
-MAX_SUMMARY_CHARS: int = 200
 DEFAULT_SEARCH_LIMIT: int = 10
 MAX_SEARCH_LIMIT: int = 50
 
@@ -49,42 +49,6 @@ class SearchResponse(BaseModel):
     results: list[SearchArticleResult]
     total_candidates: int
     limit: int
-
-
-def truncate_summary(
-    summary: str | None,
-    max_chars: int = MAX_SUMMARY_CHARS,
-) -> str | None:
-    """Normalize whitespace and truncate a publisher summary cleanly to `<= max_chars` (D4)."""
-    if max_chars < 1:
-        raise ValueError(f"max_chars must be >= 1, got {max_chars}")
-    if summary is None:
-        return None
-
-    clean = " ".join(summary.split())
-    if not clean:
-        return None
-    if len(clean) <= max_chars:
-        return clean
-    if max_chars == 1:
-        return "…"
-
-    budget = max_chars - 1  # reserve 1 char for trailing "…"
-    if clean[budget] == " ":
-        prefix = clean[:budget].rstrip(" ,;:-")
-        if prefix:
-            return f"{prefix}…"
-        return f"{clean[:budget]}…"
-
-    window = clean[:budget]
-    cut = window.rfind(" ")
-    if cut > 0:
-        trimmed = window[:cut].rstrip(" ,;:-")
-        if trimmed:
-            return f"{trimmed}…"
-        return f"{window[:cut]}…"
-
-    return f"{window}…"
 
 
 def fuse_rrf(
