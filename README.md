@@ -9,7 +9,7 @@ Executive summary:
 - Serves a REST API for agents (API keys) and a minimal web UI (Basic auth), plus `/v1/stats` for pipeline observability.
 - The accent is on the data layer: stable article identity across ingestion phases, an idempotent pipeline with one commit point, explicit error routing, layer-to-layer reconciliation, an Iceberg lakehouse with per-table idempotent, resumable commits and maintenance, and retention and takedown by design.
 
-Status: **design stage**. Documentation:
+Status: **M0 (`v0.0.0`) — Tier 0 local slice working end to end** (`make up && make dev`). Documentation:
 - [Tier 1 architecture](docs/architecture.md), what gets built;
 - [next steps](docs/architecture-next-steps.md);
 - [production candidates](docs/architecture-production.md);

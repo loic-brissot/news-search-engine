@@ -1,7 +1,7 @@
 # Single container image serving every NSE service role (D6).
 # Usage: docker run nse:local <role> [args...]
-# Roles: migrate, bootstrap, api (and upcoming: feed-poller, article-fetcher,
-#        processor, indexer, lake-committer, backfill, admin)
+# Roles: migrate, bootstrap, feed-poller, processor, indexer, lake-committer,
+#        api, admin (and upcoming: article-fetcher, backfill)
 
 FROM python:3.13-slim AS base
 
