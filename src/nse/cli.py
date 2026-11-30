@@ -8,6 +8,7 @@ import sys
 from nse.admin.cli import main as admin_main
 from nse.api.app import main as api_main
 from nse.db.migrate import main as migrate_main
+from nse.lake.committer import main as lake_committer_main
 from nse.local_stack import main as local_stack_main
 from nse.workers.feed_poller import main as feed_poller_main
 from nse.workers.indexer import main as indexer_main
@@ -15,7 +16,6 @@ from nse.workers.processor import main as processor_main
 
 PLANNED_ROLES = (
     "article-fetcher",
-    "lake-committer",
     "backfill",
 )
 
@@ -35,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
             "feed-poller",
             "processor",
             "indexer",
+            "lake-committer",
             "admin",
             *PLANNED_ROLES,
         ],
@@ -59,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
         return processor_main(args.role_args)
     if args.role == "indexer":
         return indexer_main(args.role_args)
+    if args.role == "lake-committer":
+        return lake_committer_main(args.role_args)
     if args.role == "admin":
         return admin_main(args.role_args)
 

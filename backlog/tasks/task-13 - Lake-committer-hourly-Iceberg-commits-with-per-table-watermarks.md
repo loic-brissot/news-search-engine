@@ -1,7 +1,7 @@
 ---
 id: TASK-13
 title: 'Lake committer: hourly Iceberg commits with per-table watermarks'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-29T10:43:00Z'
 labels:
@@ -27,20 +27,20 @@ Invariant 4 and D10. pyiceberg (copy-on-write) with the lake committer as the si
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Silver tables are created from the contracts in the configured catalog (local SQL catalog or Glue)
-- [ ] #2 Only closed hours are committed, only from `written` rows, and an hour is not advanced while it still has unresolved `intended` rows
-- [ ] #3 Each table snapshot carries `nse.staging_watermark`; a restart resumes from each table watermark
-- [ ] #4 Committing the same hour twice creates no duplicate in any table (integration test)
-- [ ] #5 Several versions of one article in the same hour land as one row with the highest version
-- [ ] #6 A tombstone deletes the article rows from every silver table
-- [ ] #7 An hour older than the staging retention cutoff raises `lake_gap` instead of advancing
-- [ ] #8 The staging-intent sweeper runs every minute inside this service
+- [x] #1 Silver tables are created from the contracts in the configured catalog (local SQL catalog or Glue)
+- [x] #2 Only closed hours are committed, only from `written` rows, and an hour is not advanced while it still has unresolved `intended` rows
+- [x] #3 Each table snapshot carries `nse.staging_watermark`; a restart resumes from each table watermark
+- [x] #4 Committing the same hour twice creates no duplicate in any table (integration test)
+- [x] #5 Several versions of one article in the same hour land as one row with the highest version
+- [x] #6 A tombstone deletes the article rows from every silver table
+- [x] #7 An hour older than the staging retention cutoff raises `lake_gap` instead of advancing
+- [x] #8 The staging-intent sweeper runs every minute inside this service
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

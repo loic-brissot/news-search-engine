@@ -71,11 +71,14 @@ class Settings(BaseSettings):
     queue_index_live: str = Field(default="nse-index-live")
     queue_index_backfill: str = Field(default="nse-index-backfill")
 
-    # Iceberg catalog
+    # Iceberg catalog & lake committer (D10, §4.4, §6)
     iceberg_catalog_type: Literal["sql", "glue"] = Field(default="sql")
     iceberg_sql_uri: str = Field(default="sqlite:///.local-stack/iceberg/catalog.db")
     iceberg_warehouse: str = Field(default=".local-stack/iceberg/warehouse")
     iceberg_namespace: str = Field(default="silver")
+    staging_retention_days: int = Field(default=7, ge=1)
+    sweeper_interval_seconds: int = Field(default=60, ge=1)
+    lake_commit_interval_seconds: int = Field(default=300, ge=1)
 
     # Seed configuration
     seeds_dir: Path = Field(default_factory=_default_seeds_dir)

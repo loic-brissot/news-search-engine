@@ -17,6 +17,9 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
         "NSE_ICEBERG_CATALOG_TYPE",
         "NSE_ICEBERG_SQL_URI",
         "NSE_ICEBERG_WAREHOUSE",
+        "NSE_STAGING_RETENTION_DAYS",
+        "NSE_SWEEPER_INTERVAL_SECONDS",
+        "NSE_LAKE_COMMIT_INTERVAL_SECONDS",
         "NSE_SEEDS_DIR",
         "NSE_EMBEDDING_MODEL_DIR",
         "NSE_USER_AGENT",
@@ -47,6 +50,9 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     assert "; " in settings.user_agent
     assert settings.feed_poll_interval_seconds == 300
     assert settings.http_timeout_seconds == 15.0
+    assert settings.staging_retention_days == 7
+    assert settings.sweeper_interval_seconds == 60
+    assert settings.lake_commit_interval_seconds == 300
 
 
 def test_settings_port_overrides_and_aws_mode(
