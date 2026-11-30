@@ -13,6 +13,7 @@ ENV UV_COMPILE_BYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     NSE_SEEDS_DIR=/app/seeds \
     NSE_EMBEDDING_MODEL_DIR=/app/models/multilingual-e5-small \
+    NSE_LID_MODEL_PATH=/app/models/lid.176.ftz \
     PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
@@ -26,9 +27,11 @@ COPY src ./src
 COPY seeds ./seeds
 RUN uv sync --frozen --no-dev
 
-# Export the pinned multilingual-e5-small int8 ONNX model so runtime needs no network (D14).
+# Export the pinned multilingual-e5-small int8 ONNX model and download lid.176.ftz
+# so runtime needs no network (D8, D14).
 RUN python -m nse.embeddings.export --output-dir /app/models/multilingual-e5-small \
-    && rm -rf /root/.cache/huggingface
+    && rm -rf /root/.cache/huggingface \
+    && python -m nse.langid.download --output /app/models/lid.176.ftz
 
 # Run as an unprivileged user.
 RUN useradd --create-home --uid 10001 nse \

@@ -22,6 +22,7 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
         "NSE_LAKE_COMMIT_INTERVAL_SECONDS",
         "NSE_SEEDS_DIR",
         "NSE_EMBEDDING_MODEL_DIR",
+        "NSE_LID_MODEL_PATH",
         "NSE_USER_AGENT",
         "NSE_FEED_POLL_INTERVAL_SECONDS",
         "NSE_HTTP_TIMEOUT_SECONDS",
@@ -46,6 +47,7 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     assert (settings.seeds_dir / "publishers.yaml").is_file()
     assert (settings.seeds_dir / "languages.yaml").is_file()
     assert settings.embedding_model_dir.name == "multilingual-e5-small"
+    assert settings.lid_model_path.name == "lid.176.ftz"
     assert settings.user_agent.startswith("NewsSearchEngineBot/0.1 (+")
     assert "; " in settings.user_agent
     assert settings.feed_poll_interval_seconds == 300

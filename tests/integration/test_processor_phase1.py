@@ -146,8 +146,8 @@ def test_phase1_new_feed_item_with_summary_stages_and_notifies_index_live(
     assert loaded.first_seen_at == datetime(2026, 11, 29, 14, 30, 0, tzinfo=UTC)
     assert loaded.staged_at == now
     assert loaded.lang == "en"
-    assert loaded.lang_source == "seed"
-    assert loaded.lang_confidence == 1.0
+    assert loaded.lang_source == "detected"
+    assert 0.80 <= loaded.lang_confidence <= 1.0
     assert loaded.url_host == "www.bbc.co.uk"
     assert loaded.raw_url == "https://www.bbc.co.uk/news/articles/c4g7xk2v9q1o"
     assert loaded.bronze_pointer == msg.bronze_pointer

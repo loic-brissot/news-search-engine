@@ -17,16 +17,19 @@ import psycopg
 import nse
 from nse.config import Settings, get_settings
 from nse.contracts.messages import ProcessMessage
-from nse.contracts.reasons import InvalidReason
+from nse.contracts.reasons import FilteredReason, InvalidReason, RejectionReason
 from nse.contracts.snapshots import (
     ContentQuality,
     EmbeddingInput,
+    LangSource,
     PublishedAtSource,
     StagedArticleUpsert,
     SummarySource,
     UrlAliasInput,
 )
+from nse.db.quality import record_filtered_reason, record_lang_disagreement
 from nse.embeddings.e5 import Embedder, build_passage_text, get_embedder
+from nse.langid import LangPredictor, get_lang_detector, identify_language
 from nse.local_stack import create_s3_client, create_sqs_client
 from nse.seeds import PublisherConfig, SeedConfig, load_seed_config
 from nse.staging.commit import (
@@ -48,12 +51,14 @@ from nse.workers.feed_poller import compute_item_fingerprint
 
 logger = logging.getLogger(__name__)
 
-type Phase1Status = Literal["staged", "unchanged", "invalid", "deferred"]
+type Phase1Status = Literal["staged", "unchanged", "filtered", "invalid", "deferred"]
 
 FUTURE_DATE_TOLERANCE = timedelta(hours=1)
 DEFAULT_MAX_MESSAGES = 10
 DEFAULT_WAIT_TIME_SECONDS = 20
-_DELETABLE_STATUSES: frozenset[Phase1Status] = frozenset({"staged", "unchanged", "invalid"})
+_DELETABLE_STATUSES: frozenset[Phase1Status] = frozenset(
+    {"staged", "unchanged", "filtered", "invalid"}
+)
 
 
 class SQSProcessQueueClient(Protocol):
@@ -83,7 +88,7 @@ class Phase1Result:
     article_id: str | None = None
     version: int | None = None
     staging_key: str | None = None
-    reason: InvalidReason | None = None
+    reason: RejectionReason | None = None
     snapshot: StagedArticleUpsert | None = None
 
 
@@ -94,6 +99,7 @@ class ProcessorBatchResult:
     received: int = 0
     staged: int = 0
     unchanged: int = 0
+    filtered: int = 0
     invalid: int = 0
     deferred: int = 0
     failed: int = 0
@@ -157,6 +163,9 @@ def build_phase1_snapshot(
     embedding_input: EmbeddingInput,
     embedding: list[float],
     pipeline_version: str,
+    lang: str | None = None,
+    lang_confidence: float = 1.0,
+    lang_source: LangSource = "seed",
 ) -> StagedArticleUpsert:
     """Build a Phase 1 `StagedArticleUpsert` contract instance."""
     return StagedArticleUpsert(
@@ -170,9 +179,9 @@ def build_phase1_snapshot(
         url_host=extract_url_host(identity.normalized_url),
         feed_guid=feed_guid,
         categories=categories,
-        lang=publisher.lang,
-        lang_confidence=1.0,
-        lang_source="seed",
+        lang=lang if lang is not None else publisher.lang,
+        lang_confidence=lang_confidence,
+        lang_source=lang_source,
         title=title,
         summary=summary,
         summary_source=summary_source,
@@ -237,6 +246,7 @@ class Phase1Processor:
         pipeline_version: str = nse.__version__,
         sqs_client: SQSArticleFetchSendClient | None = None,
         article_fetch_queue_url: str | None = None,
+        lang_detector: LangPredictor | None = None,
     ) -> None:
         if not staging_bucket or not staging_bucket.strip():
             raise ValueError("staging_bucket must be a non-empty string")
@@ -252,6 +262,7 @@ class Phase1Processor:
             if article_fetch_queue_url is not None and article_fetch_queue_url.strip()
             else None
         )
+        self.lang_detector = lang_detector
 
     def process_feed_item(
         self,
@@ -264,7 +275,7 @@ class Phase1Processor:
         article_fetch_queue_url: str | None = None,
         enqueue_phase2: bool = True,
     ) -> Phase1Result:
-        """Validate, resolve identity, embed, and stage a Phase 1 `feed_item` message."""
+        """Validate, identify language, resolve identity, embed, and stage a Phase 1 item."""
         if message.kind != "feed_item":
             raise ValueError(f"Phase1Processor only handles kind='feed_item', got {message.kind!r}")
 
@@ -285,6 +296,41 @@ class Phase1Processor:
         staged_at = (
             coerce_utc_datetime(now, field_name="now") if now is not None else datetime.now(UTC)
         )
+        clean_summary = _clean_optional_text(message.summary)
+
+        # Stage 3: Language identification + fallback rules (D8, §5.2).
+        active_detector: LangPredictor = (
+            self.lang_detector if self.lang_detector is not None else get_lang_detector()
+        )
+        lang_result = identify_language(
+            title=clean_title,
+            summary=clean_summary,
+            declared_lang=message.feed_lang,
+            seed_lang=publisher.lang,
+            supported_languages=self.seed_config.supported_languages,
+            predictor=active_detector,
+        )
+        if not lang_result.accepted:
+            if lang_result.lang_disagreement:
+                record_lang_disagreement(
+                    conn,
+                    publisher.id,
+                    lang_result.lang,
+                    day=staged_at.date(),
+                )
+            filtered_reason = lang_result.filtered_reason or FilteredReason.UNSUPPORTED_LANGUAGE
+            record_filtered_reason(
+                conn,
+                publisher.id,
+                filtered_reason,
+                lang=lang_result.lang,
+                day=staged_at.date(),
+            )
+            return Phase1Result(
+                status="filtered",
+                reason=filtered_reason,
+            )
+
         first_seen_at = (
             coerce_utc_datetime(message.discovered_at, field_name="discovered_at")
             if message.discovered_at is not None
@@ -297,7 +343,6 @@ class Phase1Processor:
             first_seen_at=first_seen_at,
         )
 
-        clean_summary = _clean_optional_text(message.summary)
         updated_at = (
             coerce_utc_datetime(message.updated_at, field_name="updated_at")
             if message.updated_at is not None
@@ -319,6 +364,14 @@ class Phase1Processor:
             raise StagingInProgressError(
                 article_id=identity.article_id,
                 inflight_staging_key=inflight_staging_key,
+            )
+
+        if lang_result.lang_disagreement:
+            record_lang_disagreement(
+                conn,
+                publisher.id,
+                lang_result.lang,
+                day=staged_at.date(),
             )
 
         summary_source: SummarySource = "rss" if clean_summary is not None else "none"
@@ -362,6 +415,9 @@ class Phase1Processor:
                 embedding_input=passage.embedding_input,
                 embedding=embedding,
                 pipeline_version=self.pipeline_version,
+                lang=lang_result.lang,
+                lang_confidence=lang_result.lang_confidence,
+                lang_source=lang_result.lang_source,
             )
             return built_snapshot
 
@@ -484,6 +540,7 @@ def process_feed_item(
     staging_bucket: str,
     pipeline_version: str = nse.__version__,
     now: datetime | None = None,
+    lang_detector: LangPredictor | None = None,
 ) -> Phase1Result:
     """Convenience function to process a single Phase 1 `ProcessMessage`."""
     processor = Phase1Processor(
@@ -491,6 +548,7 @@ def process_feed_item(
         embedder=embedder,
         staging_bucket=staging_bucket,
         pipeline_version=pipeline_version,
+        lang_detector=lang_detector,
     )
     return processor.process_feed_item(conn, s3_client, message, now=now)
 
@@ -529,6 +587,7 @@ def process_sqs_once(
 
     staged_count = 0
     unchanged_count = 0
+    filtered_count = 0
     invalid_count = 0
     deferred_count = 0
     failed_count = 0
@@ -583,6 +642,14 @@ def process_sqs_once(
                 staged_count += 1
             elif result.status == "unchanged":
                 unchanged_count += 1
+            elif result.status == "filtered":
+                filtered_count += 1
+                logger.info(
+                    "Filtered Phase 1 item: message_id=%s source=%s reason=%s",
+                    message_id,
+                    process_msg.source_id,
+                    result.reason,
+                )
             elif result.status == "invalid":
                 invalid_count += 1
                 logger.info(
@@ -598,6 +665,7 @@ def process_sqs_once(
         received=len(raw_messages),
         staged=staged_count,
         unchanged=unchanged_count,
+        filtered=filtered_count,
         invalid=invalid_count,
         deferred=deferred_count,
         failed=failed_count,
@@ -613,6 +681,7 @@ def run_processor_loop(
     wait_time_seconds: int | None = None,
     stop_event: threading.Event | None = None,
     embedder: Embedder | None = None,
+    lang_detector: LangPredictor | None = None,
 ) -> int:
     """Run the Phase 1 SQS processor continuously (or once with `once=True`)."""
     cfg = settings or get_settings()
@@ -630,6 +699,9 @@ def run_processor_loop(
     active_embedder: Embedder = (
         embedder if embedder is not None else get_embedder(cfg.embedding_model_dir)
     )
+    active_lang_detector: LangPredictor = (
+        lang_detector if lang_detector is not None else get_lang_detector(cfg.lid_model_path)
+    )
     s3_client = create_s3_client(cfg)
     sqs_client = create_sqs_client(cfg)
     queue_url = sqs_client.get_queue_url(QueueName=cfg.queue_process)["QueueUrl"]
@@ -642,6 +714,7 @@ def run_processor_loop(
         staging_bucket=cfg.staging_bucket,
         sqs_client=sqs_client,
         article_fetch_queue_url=article_fetch_queue_url,
+        lang_detector=active_lang_detector,
     )
 
     shutdown = stop_event or threading.Event()
@@ -668,10 +741,11 @@ def run_processor_loop(
             if batch.received > 0:
                 logger.info(
                     "Processed SQS batch: received=%d staged=%d unchanged=%d "
-                    "invalid=%d deferred=%d failed=%d",
+                    "filtered=%d invalid=%d deferred=%d failed=%d",
                     batch.received,
                     batch.staged,
                     batch.unchanged,
+                    batch.filtered,
                     batch.invalid,
                     batch.deferred,
                     batch.failed,

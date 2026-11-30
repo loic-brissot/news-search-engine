@@ -1,4 +1,4 @@
-.PHONY: setup export-model up down dev lint test test-contracts test-integration generate-schemas check tf-bootstrap tf-plan deploy tunnel smoke logs cost ui-credentials admin destroy
+.PHONY: setup export-model download-lid-model up down dev lint test test-contracts test-integration generate-schemas check tf-bootstrap tf-plan deploy tunnel smoke logs cost ui-credentials admin destroy
 
 AWS_PROFILE_NAME := news-search-engine-mfa
 
@@ -9,6 +9,10 @@ setup:
 
 export-model:
 	uv run python -m nse.embeddings.export
+	$(MAKE) download-lid-model
+
+download-lid-model:
+	uv run python -m nse.langid.download
 
 up:
 	docker compose -f deploy/compose.local.yaml up -d --wait

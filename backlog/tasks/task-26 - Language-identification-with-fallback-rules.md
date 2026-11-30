@@ -26,18 +26,18 @@ Pipeline stage 3 (D8, section 5.2). fastText lid.176.ftz (about 1 MB, 176 langua
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Confidence 0.80 or more gives the detected language with `lang_source = detected`
-- [ ] #2 Lower confidence with a declared language (feed language, html lang, og:locale) gives the declared language with `lang_source = declared`
-- [ ] #3 Text under 20 characters without a declaration gives the seed publisher language with `lang_source = seed`
-- [ ] #4 When declared and detected disagree with confidence 0.80 or more, detected wins and `lang_disagreement` is counted for the publisher
-- [ ] #5 Languages other than en, fr and de are filtered with a counted reason
-- [ ] #6 Each rule has a unit test and the model ships inside the image
+- [x] #1 Confidence 0.80 or more gives the detected language with `lang_source = detected`
+- [x] #2 Lower confidence with a declared language (feed language, html lang, og:locale) gives the declared language with `lang_source = declared`
+- [x] #3 Text under 20 characters without a declaration gives the seed publisher language with `lang_source = seed`
+- [x] #4 When declared and detected disagree with confidence 0.80 or more, detected wins and `lang_disagreement` is counted for the publisher
+- [x] #5 Languages other than en, fr and de are filtered with a counted reason
+- [x] #6 Each rule has a unit test and the model ships inside the image
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

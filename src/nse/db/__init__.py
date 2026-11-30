@@ -13,6 +13,7 @@ from nse.db.partitions import (
     partition_name_for_day,
     week_bounds,
 )
+from nse.db.quality import record_filtered_reason, record_lang_disagreement
 
 __all__ = [
     "BlocklistKind",
@@ -25,5 +26,7 @@ __all__ = [
     "migrate_database",
     "normalize_blocklist_value",
     "partition_name_for_day",
+    "record_filtered_reason",
+    "record_lang_disagreement",
     "week_bounds",
 ]

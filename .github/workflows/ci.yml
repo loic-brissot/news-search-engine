@@ -51,6 +51,11 @@ jobs:
         with:
           path: models/multilingual-e5-small
           key: e5-int8-614241f622f53c4eeff9890bdc4f31cfecc418b3-v1
+      - name: Cache fastText lid.176.ftz model
+        uses: actions/cache@v4
+        with:
+          path: models/lid.176.ftz
+          key: fasttext-lid-176-8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83-v1
       - name: Export int8 ONNX embedding model
         run: make export-model
       - name: Run unit tests
@@ -86,6 +91,11 @@ jobs:
         with:
           path: models/multilingual-e5-small
           key: e5-int8-614241f622f53c4eeff9890bdc4f31cfecc418b3-v1
+      - name: Cache fastText lid.176.ftz model
+        uses: actions/cache@v4
+        with:
+          path: models/lid.176.ftz
+          key: fasttext-lid-176-8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83-v1
       - name: Export int8 ONNX embedding model
         run: make export-model
       - name: Start local stack

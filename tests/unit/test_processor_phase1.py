@@ -9,7 +9,14 @@ from typing import Any, cast
 import psycopg
 import pytest
 
-from nse.contracts import EMBEDDING_DIM, InvalidReason, ProcessMessage, StagedArticleUpsert
+from nse.contracts import (
+    EMBEDDING_DIM,
+    FilteredReason,
+    InvalidReason,
+    ProcessMessage,
+    StagedArticleUpsert,
+)
+from nse.langid import DEFAULT_CONFIDENCE_THRESHOLD
 from nse.seeds import LanguageAnalyzerConfig, PublisherConfig, SeedConfig
 from nse.staging import StagingInProgressError, deserialize_snapshot
 from nse.urls import ArticleIdentity, normalize_url, url_sha256
@@ -100,6 +107,8 @@ class FakeRegistryConn:
         self.registry: dict[str, dict[str, Any]] = {}
         self.aliases: dict[str, str] = {}
         self.staged_log: dict[str, dict[str, Any]] = {}
+        self.quality_counts: dict[tuple[date, str, str], dict[str, int]] = {}
+        self.reason_counts: dict[tuple[date, str, str, str], int] = {}
         self.rollbacks = 0
 
     def rollback(self) -> None:
@@ -241,6 +250,27 @@ class FakeRegistryConn:
                         art["inflight_staging_key"] = None
                     if feed_fingerprint is not None:
                         art["feed_fingerprint"] = feed_fingerprint
+                elif "INSERT INTO ops.quality_counts" in q:
+                    target_day, source_id, lang, delta = params
+                    key = (target_day, source_id, lang)
+                    entry = conn.quality_counts.setdefault(
+                        key,
+                        {
+                            "lang_disagreement": 0,
+                            "unsupported_language": 0,
+                            "body_too_short": 0,
+                        },
+                    )
+                    if "lang_disagreement" in q:
+                        entry["lang_disagreement"] += delta
+                    elif "unsupported_language" in q:
+                        entry["unsupported_language"] += delta
+                    elif "body_too_short" in q:
+                        entry["body_too_short"] += delta
+                elif "INSERT INTO ops.reason_counts" in q:
+                    target_day, outcome_kind, reason_code, source_id, delta = params
+                    rkey = (target_day, outcome_kind, reason_code, source_id)
+                    conn.reason_counts[rkey] = conn.reason_counts.get(rkey, 0) + delta
                 else:  # pragma: no cover
                     raise AssertionError(f"Unexpected SQL in FakeRegistryConn: {q}")
 
@@ -386,8 +416,8 @@ def test_content_quality_and_summary_source_with_rss_summary() -> None:
         "Global energy summit opens\nMinisters meet to discuss grid capacity."
     ]
     assert snap.lang == "en"
-    assert snap.lang_source == "seed"
-    assert snap.lang_confidence == 1.0
+    assert snap.lang_source == "detected"
+    assert DEFAULT_CONFIDENCE_THRESHOLD <= snap.lang_confidence <= 1.0
     assert snap.published_at == datetime(2026, 11, 29, 14, 0, 0, tzinfo=UTC)
     assert snap.published_at_source == "feed"
     assert snap.first_seen_at == datetime(2026, 11, 29, 14, 30, 0, tzinfo=UTC)
@@ -689,3 +719,50 @@ def test_article_identity_type_import_smoke() -> None:
         is_new=True,
     )
     assert identity.is_new is True
+
+
+def test_processor_filters_unsupported_language_and_counts_disagreement() -> None:
+    conn = FakeRegistryConn()
+    s3 = RecordingS3()
+    embedder = StubEmbedder()
+    processor = Phase1Processor(
+        seed_config=_seed_config(),
+        embedder=embedder,
+        staging_bucket="nse-staging",
+        pipeline_version="0.2.0",
+    )
+    now = datetime(2026, 11, 29, 17, 0, 0, tzinfo=UTC)
+
+    # Disagreement: publisher declares feed_lang="en", text is clearly French -> detected wins.
+    fr_msg = _sample_feed_message(
+        raw_url="https://www.bbc.co.uk/news/articles/french-disagreement",
+        title="Le gouvernement français annonce un plan massif pour l'énergie",
+        summary=(
+            "Les ministres confirment de nouveaux investissements dans les réseaux électriques."
+        ),
+        feed_lang="en",
+    )
+    fr_res = processor.process_feed_item(cast(Any, conn), s3, fr_msg, now=now)
+    assert fr_res.status == "staged"
+    assert fr_res.snapshot is not None
+    assert fr_res.snapshot.lang == "fr"
+    assert fr_res.snapshot.lang_source == "detected"
+    assert conn.quality_counts[(date(2026, 11, 29), "bbc-news", "fr")]["lang_disagreement"] == 1
+
+    # Unsupported language: Spanish -> filtered with UNSUPPORTED_LANGUAGE, not staged or embedded.
+    es_msg = _sample_feed_message(
+        raw_url="https://www.bbc.co.uk/news/articles/spanish-filtered",
+        title="El gobierno español presenta nuevas inversiones en energía solar",
+        summary="El ministerio anunció un plan nacional para modernizar la red eléctrica.",
+        feed_lang="es",
+    )
+    es_res = processor.process_feed_item(cast(Any, conn), s3, es_msg, now=now)
+    assert es_res.status == "filtered"
+    assert es_res.reason == FilteredReason.UNSUPPORTED_LANGUAGE
+    assert es_res.snapshot is None
+    assert len(s3.objects) == 1
+    assert conn.quality_counts[(date(2026, 11, 29), "bbc-news", "es")]["unsupported_language"] == 1
+    assert (
+        conn.reason_counts[(date(2026, 11, 29), "filtered", "unsupported_language", "bbc-news")]
+        == 1
+    )

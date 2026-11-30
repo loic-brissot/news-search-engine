@@ -36,6 +36,17 @@ def _default_embedding_model_dir() -> Path:
     return Path("models") / "multilingual-e5-small"
 
 
+def _default_lid_model_path() -> Path:
+    """Locate the default fastText `lid.176.ftz` language identification model path."""
+    repo_root = Path(__file__).resolve().parents[2]
+    if (repo_root / "pyproject.toml").is_file():
+        return repo_root / "models" / "lid.176.ftz"
+    cwd_candidate = Path.cwd() / "models" / "lid.176.ftz"
+    if cwd_candidate.is_file():
+        return cwd_candidate
+    return Path("models") / "lid.176.ftz"
+
+
 class Settings(BaseSettings):
     """Application settings with defaults matching the local development stack."""
 
@@ -85,6 +96,9 @@ class Settings(BaseSettings):
 
     # Local ONNX embedding model directory (D14)
     embedding_model_dir: Path = Field(default_factory=_default_embedding_model_dir)
+
+    # fastText language identification model path (D8, §5.2)
+    lid_model_path: Path = Field(default_factory=_default_lid_model_path)
 
     # HTTP polling and fetching (D5)
     user_agent: str = Field(default=DEFAULT_USER_AGENT, min_length=1)
