@@ -1,4 +1,4 @@
-.PHONY: setup export-model download-lid-model up down dev lint test test-contracts test-integration test-ranking generate-schemas check tf-bootstrap tf-plan deploy tunnel smoke logs cost ui-credentials admin backfill destroy
+.PHONY: setup export-model download-lid-model up down dev lint test test-contracts test-integration test-ranking generate-schemas check tf-bootstrap tf-plan deploy tunnel smoke logs cost ui-credentials public-url admin backfill destroy
 
 AWS_PROFILE_NAME := news-search-engine-mfa
 DAYS ?= 2
@@ -93,6 +93,11 @@ ui-credentials: export AWS_PROFILE := $(AWS_PROFILE_NAME)
 ui-credentials:
 	bash scripts/check_aws_auth.sh
 	uv run python scripts/ui_credentials.py
+
+public-url: export AWS_PROFILE := $(AWS_PROFILE_NAME)
+public-url:
+	bash scripts/check_aws_auth.sh
+	uv run python scripts/public_url.py
 
 admin: export AWS_PROFILE := $(AWS_PROFILE_NAME)
 admin:

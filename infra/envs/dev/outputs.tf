@@ -201,7 +201,7 @@ output "public_subnet_id" {
 }
 
 output "node_security_group_id" {
-  description = "ID of the egress-only security group attached to the EC2 node."
+  description = "ID of the origin-locked security group attached to the EC2 node."
   value       = aws_security_group.node.id
 }
 
@@ -253,6 +253,21 @@ output "ssm_ui_username_parameter" {
 output "ssm_ui_password_parameter" {
   description = "SSM Parameter Store name holding the generated UI HTTP Basic auth password."
   value       = aws_ssm_parameter.ui_basic_auth_password.name
+}
+
+output "ssm_origin_verify_secret_parameter" {
+  description = "SSM Parameter Store name holding the CloudFront X-Origin-Verify secret."
+  value       = aws_ssm_parameter.origin_verify_secret.name
+}
+
+output "cloudfront_domain_name" {
+  description = "CloudFront distribution domain name (*.cloudfront.net) for public HTTPS access."
+  value       = aws_cloudfront_distribution.public.domain_name
+}
+
+output "public_base_url" {
+  description = "Public HTTPS base URL served by CloudFront."
+  value       = "https://${aws_cloudfront_distribution.public.domain_name}"
 }
 
 output "sns_alerts_topic_arn" {

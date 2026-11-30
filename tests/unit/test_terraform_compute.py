@@ -13,10 +13,20 @@ def _read_all_tf() -> str:
     return "\n".join(p.read_text(encoding="utf-8") for p in sorted(INFRA_DEV_DIR.glob("*.tf")))
 
 
-def test_security_group_has_zero_ingress_rules() -> None:
+def test_security_group_allows_only_cloudfront_origin_ingress() -> None:
     network_tf = (INFRA_DEV_DIR / "network.tf").read_text(encoding="utf-8")
     assert 'resource "aws_security_group" "node"' in network_tf
-    assert "aws_vpc_security_group_ingress_rule" not in network_tf
+    assert 'data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing"' in network_tf
+    assert 'name = "com.amazonaws.global.cloudfront.origin-facing"' in network_tf
+    assert 'resource "aws_vpc_security_group_ingress_rule" "node_cloudfront_origin"' in network_tf
+    assert (
+        "prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront_origin_facing.id"
+        in network_tf
+    )
+    assert "from_port         = 8000" in network_tf
+    assert "to_port           = 8000" in network_tf
+    # No SSH (22) or 0.0.0.0/0 ingress rules anywhere in network.tf.
+    assert "from_port         = 22" not in network_tf
     assert re.search(r"^\s*ingress\s*\{", network_tf, re.MULTILINE) is None
     assert re.search(r"^\s*ingress\s*=", network_tf, re.MULTILINE) is None
 
@@ -27,7 +37,6 @@ def test_no_expensive_always_on_resources_outside_cost_model() -> None:
         "aws_nat_gateway",
         "aws_lb",
         "aws_alb",
-        "aws_cloudfront_distribution",
         "aws_db_instance",
         "aws_rds_cluster",
         "aws_vpc_endpoint",
@@ -81,9 +90,10 @@ def test_secrets_tf_and_outputs_do_not_expose_secret_values() -> None:
         "/nse/postgres_password",
         "/nse/ui_basic_auth_username",
         "/nse/ui_basic_auth_password",
+        "/nse/origin_verify_secret",
     ):
         assert f'name        = "{param_name}"' in secrets_tf
-    assert secrets_tf.count('type        = "SecureString"') == 3
+    assert secrets_tf.count('type        = "SecureString"') == 4
     assert "special = false" in secrets_tf
 
     assert "random_password." not in outputs_tf
@@ -91,6 +101,24 @@ def test_secrets_tf_and_outputs_do_not_expose_secret_values() -> None:
     assert "aws_ssm_parameter.postgres_password.name" in outputs_tf
     assert "aws_ssm_parameter.ui_basic_auth_username.name" in outputs_tf
     assert "aws_ssm_parameter.ui_basic_auth_password.name" in outputs_tf
+    assert "aws_ssm_parameter.origin_verify_secret.name" in outputs_tf
+    assert 'output "cloudfront_domain_name"' in outputs_tf
+    assert 'output "public_base_url"' in outputs_tf
+
+
+def test_cloudfront_tf_configures_https_dynamic_forwarding_and_origin_header() -> None:
+    cloudfront_tf = (INFRA_DEV_DIR / "cloudfront.tf").read_text(encoding="utf-8")
+    assert 'resource "aws_cloudfront_distribution" "public"' in cloudfront_tf
+    assert 'origin_protocol_policy = "http-only"' in cloudfront_tf
+    assert "http_port              = 8000" in cloudfront_tf
+    assert 'name  = "X-Origin-Verify"' in cloudfront_tf
+    assert "value = random_password.origin_verify_secret.result" in cloudfront_tf
+    assert 'viewer_protocol_policy = "redirect-to-https"' in cloudfront_tf
+    assert 'path_pattern           = "/v1/*"' in cloudfront_tf
+    assert 'path_pattern           = "/healthz"' in cloudfront_tf
+    assert 'name = "Managed-CachingDisabled"' in cloudfront_tf
+    assert 'name = "Managed-AllViewer"' in cloudfront_tf
+    assert "cloudfront_default_certificate = true" in cloudfront_tf
 
 
 def test_ecr_alerting_and_budget_configurations() -> None:

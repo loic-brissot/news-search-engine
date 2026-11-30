@@ -56,9 +56,17 @@ Because `<previous-tag>` already exists in ECR, `scripts/deploy.py` skips the Do
 
 ---
 
-## 3. Tunnel (`make tunnel`)
+## 3. Tunnel & Public URL (`make tunnel`, `make public-url`)
 
-Tier 1 has zero inbound security group rules and no SSH ([`docs/architecture.md`](../architecture.md#7-security-baseline)). Forward the node's API/UI (`127.0.0.1:8000`) to `localhost:8000` over SSM Session Manager:
+There is no SSH and no `0.0.0.0/0` ingress ([`docs/architecture.md`](../architecture.md#7-security-baseline)): inbound port 8000 on the EC2 security group is restricted to the AWS CloudFront origin-facing managed prefix list.
+
+Print the live CloudFront HTTPS endpoint (`https://*.cloudfront.net`):
+
+```bash
+make public-url
+```
+
+For direct operator/local-agent access without going through CloudFront, forward the node's API/UI (`127.0.0.1:8000`) to `localhost:8000` over SSM Session Manager:
 
 ```bash
 make tunnel

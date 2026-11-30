@@ -219,7 +219,7 @@ Endpoints: `GET /v1/search` (`q, lang, source, from, to, sort, recency_bias, lim
 
 ### D17 UI and access
 
-A server-rendered search page (Jinja + HTMX) in the API container, behind HTTP Basic auth; credentials are in SSM Parameter Store and compared in constant time. **No public ingress in Tier 1**: the security group has no inbound rule, and operators and local agents use SSM port forwarding (`make tunnel`). Public exposure is a [next step](architecture-next-steps.md#d17-ui-and-access), to do before sharing a demo URL.
+A server-rendered search page (Jinja + HTMX) in the API container, behind HTTP Basic auth; credentials are in SSM Parameter Store and compared in constant time. Public HTTPS access is served through an Amazon CloudFront distribution (`*.cloudfront.net`, `PriceClass_100`, caching disabled, forwarding `Authorization` and query strings) that injects a secret `X-Origin-Verify` header from SSM (`/nse/origin_verify_secret`) on every origin request. Operators and admin tasks continue to use SSM (`make tunnel`, `make admin`).
 
 ### D18 Observability
 
@@ -444,7 +444,7 @@ All signals are in `/v1/stats`. **Alarms built in Tier 1** (SNS e-mail to `alert
 
 ## 7. Security baseline
 
-No inbound ports and no SSH: access is only through SSM Session Manager (shell and port forwarding). IMDSv2 is required with hop limit 2, so containers can reach the instance role. EBS is encrypted, and every bucket has S3 Block Public Access and SSE-S3. Secrets (Postgres password, Basic auth credentials) are in SSM `SecureString`. One instance role, scoped to the project buckets, queues and Glue database, is shared by all containers.
+No SSH and no `0.0.0.0/0` inbound rules: operator shell and admin access go only through SSM Session Manager (`make tunnel`, `make admin`). The EC2 security group allows inbound origin traffic on port 8000 strictly from the AWS CloudFront origin-facing managed prefix list (`com.amazonaws.global.cloudfront.origin-facing`), and CloudFront injects the shared `X-Origin-Verify` secret (`/nse/origin_verify_secret`) on every request. IMDSv2 is required with hop limit 2, so containers can reach the instance role. EBS is encrypted, and every bucket has S3 Block Public Access and SSE-S3. Secrets (Postgres password, Basic auth credentials, origin-verify secret) are in SSM `SecureString`. One instance role, scoped to the project buckets, queues, `/nse/*` parameters and Glue database, is shared by all containers.
 
 ## 8. Cost model
 
@@ -456,9 +456,10 @@ No inbound ports and no SSH: access is only through SSM Session Manager (shell a
 | SQS, Glue catalog, Athena `VACUUM` | ~$0.3 |
 | CloudWatch (~8 custom metrics, 6 alarms, logs) + ECR, Budgets, SSM | ~$1.2 |
 | CC-NEWS transfer (expected $0 over HTTPS; worst case 1–2 days ≈ $0.24–0.47) | $0–0.5 |
+| CloudFront (`PriceClass_100`, HTTPS on `*.cloudfront.net`) | ~$0 (AWS Free Tier: 1 TB/mo, 10M reqs/mo) |
 | **Total** | **~$10–12** |
 
-Avoided on purpose: NAT gateway, ALB, CloudFront (until public exposure), managed search, Bedrock, a second region. Repository layout: see [README](../README.md#project-structure).
+Avoided on purpose: NAT gateway, ALB, WAFv2 (~$6+/month), managed search, Bedrock, a second region. Repository layout: see [README](../README.md#project-structure).
 
 ## 9. Build order
 

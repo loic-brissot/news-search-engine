@@ -36,6 +36,24 @@ mock_provider "aws" {
       json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
     }
   }
+
+  mock_data "aws_ec2_managed_prefix_list" {
+    defaults = {
+      id = "pl-4fa04526"
+    }
+  }
+
+  mock_data "aws_cloudfront_cache_policy" {
+    defaults = {
+      id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+    }
+  }
+
+  mock_data "aws_cloudfront_origin_request_policy" {
+    defaults = {
+      id = "216adef6-5c7f-47e4-b989-5492eafa07d3"
+    }
+  }
 }
 
 mock_provider "random" {}
@@ -179,5 +197,29 @@ run "secrets_ecr_alerting_and_budget" {
       if n.notification_type == "FORECASTED"
     ]) == toset([50, 80, 100])
     error_message = "Budget must notify on FORECASTED spend at 50%, 80%, and 100%."
+  }
+}
+
+run "cloudfront_and_origin_locked_ingress" {
+  command = plan
+
+  assert {
+    condition     = aws_ssm_parameter.origin_verify_secret.type == "SecureString" && aws_ssm_parameter.origin_verify_secret.name == "/nse/origin_verify_secret"
+    error_message = "Origin verification secret SSM parameter must be SecureString at /nse/origin_verify_secret."
+  }
+
+  assert {
+    condition     = aws_vpc_security_group_ingress_rule.node_cloudfront_origin.prefix_list_id == "pl-4fa04526" && aws_vpc_security_group_ingress_rule.node_cloudfront_origin.from_port == 8000 && aws_vpc_security_group_ingress_rule.node_cloudfront_origin.to_port == 8000 && aws_vpc_security_group_ingress_rule.node_cloudfront_origin.cidr_ipv4 == null
+    error_message = "EC2 node ingress must be locked to the CloudFront origin-facing prefix list on port 8000."
+  }
+
+  assert {
+    condition     = aws_cloudfront_distribution.public.enabled == true && aws_cloudfront_distribution.public.price_class == "PriceClass_100"
+    error_message = "CloudFront distribution must be enabled with PriceClass_100."
+  }
+
+  assert {
+    condition     = one(aws_cloudfront_distribution.public.default_cache_behavior).viewer_protocol_policy == "redirect-to-https" && one(aws_cloudfront_distribution.public.viewer_certificate).cloudfront_default_certificate == true
+    error_message = "CloudFront must redirect HTTP to HTTPS and serve on *.cloudfront.net."
   }
 }

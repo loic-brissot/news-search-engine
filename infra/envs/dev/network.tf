@@ -61,7 +61,12 @@ resource "aws_default_security_group" "default" {
   }
 }
 
-# Egress-only security group for the single EC2 node: ZERO inbound rules (AC #1, docs/architecture.md §7).
+data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
+  name = "com.amazonaws.global.cloudfront.origin-facing"
+}
+
+# Origin-locked security group for the single EC2 node: inbound port 8000 strictly from CloudFront, zero SSH, zero 0.0.0.0/0 ingress.
+# Note: keep `description` unchanged to avoid forcing in-place replacement of the live SG.
 resource "aws_security_group" "node" {
   name        = "nse-node-sg"
   description = "Egress-only security group for the news-search-engine EC2 node (zero inbound rules)."
@@ -69,6 +74,19 @@ resource "aws_security_group" "node" {
 
   tags = {
     Name = "nse-node-sg"
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "node_cloudfront_origin" {
+  security_group_id = aws_security_group.node.id
+  description       = "Allow inbound HTTP from AWS CloudFront origin-facing servers to the API container on port 8000."
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront_origin_facing.id
+  from_port         = 8000
+  to_port           = 8000
+  ip_protocol       = "tcp"
+
+  tags = {
+    Name = "nse-node-ingress-cloudfront"
   }
 }
 
