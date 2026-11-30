@@ -1,0 +1,16 @@
+{
+  "source_id": "the-guardian",
+  "url": "https://www.theguardian.com/world/2026/nov/28/european-rail-operators-expand-night-train-routes",
+  "title": "European rail operators expand night train routes for winter",
+  "published_at": "2026-11-28T06:45:00+00:00",
+  "published_at_source": "jsonld",
+  "updated_at": "2026-11-28T08:10:00+00:00",
+  "canonical_url": "https://www.theguardian.com/world/2026/nov/28/european-rail-operators-expand-night-train-routes",
+  "meta_description": "State railways add sleeper carriages on alpine and cross-border corridors as winter bookings climb.",
+  "declared_lang": "en",
+  "categories": ["World news", "Transport"],
+  "body_prefix": "European rail operators expand night train routes for winter",
+  "min_body_length": 450,
+  "max_body_length": 800,
+  "forbidden_substrings": ["Support the Guardian", "Sign up to our daily newsletter"]
+}

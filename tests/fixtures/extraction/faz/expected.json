@@ -1,0 +1,16 @@
+{
+  "source_id": "faz",
+  "url": "https://www.faz.net/aktuell/wissen/forschung-politik/polarregion-eiskernbohrung-20261128.html",
+  "title": "Eiskernbohrung in der Antarktis liefert Klimadaten aus über einer Million Jahren",
+  "published_at": "2026-11-28T14:00:00+00:00",
+  "published_at_source": "jsonld",
+  "updated_at": null,
+  "canonical_url": "https://www.faz.net/aktuell/wissen/forschung-politik/polarregion-eiskernbohrung-20261128.html",
+  "meta_description": "Ein europäisches Forschungsteam analysiert eingeschlossene Luftbläschen aus tiefen Gletscherschichten des Hochplateaus.",
+  "declared_lang": "de",
+  "categories": ["Wissen"],
+  "body_prefix": "Eiskernbohrung in der Antarktis liefert Klimadaten aus über einer Million Jahren",
+  "min_body_length": 450,
+  "max_body_length": 850,
+  "forbidden_substrings": ["Ressort Wissen", "Alle Rechte vorbehalten"]
+}

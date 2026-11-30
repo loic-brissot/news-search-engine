@@ -1,0 +1,15 @@
+{
+  "source_id": "franceinfo",
+  "url": "https://www.franceinfo.fr/economie/energie/barrages-alpins-remplissage-hiver-2026_6891201.html",
+  "title": "Les barrages alpins affichent un niveau de remplissage supérieur aux normales",
+  "published_at": "2026-11-28T08:05:00+00:00",
+  "published_at_source": "html_meta",
+  "updated_at": null,
+  "canonical_url": "https://www.franceinfo.fr/economie/energie/barrages-alpins-remplissage-hiver-2026_6891201.html",
+  "meta_description": "Les réserves hydroélectriques aborderont les mois les plus froids avec une marge de sécurité confortable grâce aux pluies d'automne.",
+  "declared_lang": "fr",
+  "body_prefix": "Les barrages alpins affichent un niveau de remplissage supérieur aux normales",
+  "min_body_length": 450,
+  "max_body_length": 850,
+  "forbidden_substrings": ["Paramétrer les cookies", "Écouter le direct"]
+}

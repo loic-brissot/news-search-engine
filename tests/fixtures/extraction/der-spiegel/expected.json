@@ -1,0 +1,16 @@
+{
+  "source_id": "der-spiegel",
+  "url": "https://www.spiegel.de/wirtschaft/unternehmen/bahn-ausbau-gueterverkehr-a-9b8c7d6e-0002-0001-0000-000000000001.html",
+  "title": "Güterverkehr auf der Schiene: Engpässe an Alpenübergängen bremsen Logistiker",
+  "published_at": "2026-11-28T12:10:00+00:00",
+  "published_at_source": "jsonld",
+  "updated_at": "2026-11-28T13:00:00+00:00",
+  "canonical_url": "https://www.spiegel.de/wirtschaft/unternehmen/bahn-ausbau-gueterverkehr-a-9b8c7d6e-0002-0001-0000-000000000001.html",
+  "meta_description": "Baustellen auf Zulaufstrecken zwingen Speditionen zu Umwegen, obwohl neue Terminals zusätzliche Kapazitäten bieten.",
+  "declared_lang": "de",
+  "categories": ["Wirtschaft"],
+  "body_prefix": "Güterverkehr auf der Schiene: Engpässe an Alpenübergängen bremsen Logistiker",
+  "min_body_length": 450,
+  "max_body_length": 850,
+  "forbidden_substrings": ["SPIEGEL+ testen", "Cookie-Einstellungen"]
+}

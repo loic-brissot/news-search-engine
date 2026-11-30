@@ -1,0 +1,15 @@
+{
+  "source_id": "npr",
+  "url": "https://www.npr.org/2026/11/27/123456789/cities-plant-drought-tolerant-street-trees",
+  "title": "Cities plant drought-tolerant street trees to cool summer neighborhoods",
+  "published_at": "2026-11-27T19:20:00+00:00",
+  "published_at_source": "html_meta",
+  "updated_at": "2026-11-27T21:05:00+00:00",
+  "canonical_url": "https://www.npr.org/2026/11/27/123456789/cities-plant-drought-tolerant-street-trees",
+  "meta_description": "Municipal forestry teams are testing heat-resilient species to shade asphalt corridors.",
+  "declared_lang": "en",
+  "body_prefix": "Cities plant drought-tolerant street trees to cool summer neighborhoods",
+  "min_body_length": 450,
+  "max_body_length": 800,
+  "forbidden_substrings": ["Morning Edition", "Member Station Directory"]
+}

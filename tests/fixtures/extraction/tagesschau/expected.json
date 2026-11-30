@@ -1,0 +1,16 @@
+{
+  "source_id": "tagesschau",
+  "url": "https://www.tagesschau.de/inland/innenpolitik/kommunale-waermeplanung-100.html",
+  "title": "Kommunen legen erste Pläne für klimafreundliche Fernwärme vor",
+  "published_at": "2026-11-28T08:00:00+00:00",
+  "published_at_source": "jsonld",
+  "updated_at": "2026-11-28T09:30:00+00:00",
+  "canonical_url": "https://www.tagesschau.de/inland/innenpolitik/kommunale-waermeplanung-100.html",
+  "meta_description": "Zahlreiche Großstädte prüfen Geothermie und Abwärme aus Rechenzentren für den Ausbau ihrer Wärmenetze.",
+  "declared_lang": "de",
+  "categories": ["Inland"],
+  "body_prefix": "Kommunen legen erste Pläne für klimafreundliche Fernwärme vor",
+  "min_body_length": 450,
+  "max_body_length": 850,
+  "forbidden_substrings": ["ARD-Hauptstadtstudio", "Impressum"]
+}

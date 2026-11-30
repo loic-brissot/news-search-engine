@@ -1,0 +1,15 @@
+{
+  "source_id": "sky-news",
+  "url": "https://news.sky.com/story/port-operators-test-shore-power-berths-13261004?utm_source=rss",
+  "title": "Port operators test shore-power berths to cut docked ship emissions",
+  "published_at": "2026-11-28T12:00:00+00:00",
+  "published_at_source": "jsonld",
+  "updated_at": null,
+  "canonical_url": "https://news.sky.com/story/port-operators-test-shore-power-berths-13261004",
+  "meta_description": "Ferry and container terminals are plugging vessels into high-voltage quayside power while loading cargo.",
+  "declared_lang": "en",
+  "body_prefix": "Port operators test shore-power berths to cut docked ship emissions",
+  "min_body_length": 450,
+  "max_body_length": 800,
+  "forbidden_substrings": ["Accept all cookies", "Watch Sky News live"]
+}

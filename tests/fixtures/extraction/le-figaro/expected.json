@@ -1,0 +1,16 @@
+{
+  "source_id": "le-figaro",
+  "url": "https://www.lefigaro.fr/international/fret-maritime-couloirs-decarbones-mediterranee-20261128",
+  "title": "Le fret maritime teste de nouveaux couloirs décarbonés en Méditerranée",
+  "published_at": "2026-11-28T09:15:00+00:00",
+  "published_at_source": "html_meta",
+  "updated_at": "2026-11-28T11:00:00+00:00",
+  "canonical_url": "https://www.lefigaro.fr/international/fret-maritime-couloirs-decarbones-mediterranee-20261128",
+  "meta_description": "Armateurs et autorités portuaires expérimentent des liaisons régulières alimentées au biométhane et à l'électricité à quai.",
+  "declared_lang": "fr",
+  "categories": ["International"],
+  "body_prefix": "Le fret maritime teste de nouveaux couloirs décarbonés en Méditerranée",
+  "min_body_length": 450,
+  "max_body_length": 850,
+  "forbidden_substrings": ["abonnez-vous au Figaro", "Société du Figaro"]
+}

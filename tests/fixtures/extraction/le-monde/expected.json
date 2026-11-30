@@ -1,0 +1,16 @@
+{
+  "source_id": "le-monde",
+  "url": "https://www.lemonde.fr/economie/article/2026/11/28/reseaux-electriques-stockage_6241098_3234.html",
+  "title": "Les réseaux électriques européens accélèrent leurs investissements dans le stockage",
+  "published_at": "2026-11-28T06:30:00+00:00",
+  "published_at_source": "jsonld",
+  "updated_at": "2026-11-28T08:45:00+00:00",
+  "canonical_url": "https://www.lemonde.fr/economie/article/2026/11/28/reseaux-electriques-stockage_6241098_3234.html",
+  "meta_description": "Les gestionnaires de transport déploient de nouvelles batteries stationnaires pour absorber les pics solaires et éoliens.",
+  "declared_lang": "fr",
+  "categories": ["Économie"],
+  "body_prefix": "Les réseaux électriques européens accélèrent leurs investissements dans le stockage",
+  "min_body_length": 450,
+  "max_body_length": 850,
+  "forbidden_substrings": ["Accepter et continuer", "Gestion des cookies"]
+}

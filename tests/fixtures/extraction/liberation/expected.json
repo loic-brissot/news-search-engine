@@ -1,0 +1,16 @@
+{
+  "source_id": "liberation",
+  "url": "https://www.liberation.fr/environnement/climat/fret-ferroviaire-rhone-alpes-20261127_ABCDEF/",
+  "title": "Le fret ferroviaire regagne des parts de marché sur l'axe Rhône-Alpes",
+  "published_at": "2026-11-27T16:40:00+00:00",
+  "published_at_source": "jsonld",
+  "updated_at": null,
+  "canonical_url": "https://www.liberation.fr/environnement/climat/fret-ferroviaire-rhone-alpes-20261127_ABCDEF/",
+  "meta_description": "De nouveaux sillons nocturnes permettent aux chargeurs industriels de reporter des milliers de camions sur le rail.",
+  "declared_lang": "fr",
+  "categories": ["Climat"],
+  "body_prefix": "Le fret ferroviaire regagne des parts de marché sur l'axe Rhône-Alpes",
+  "min_body_length": 450,
+  "max_body_length": 850,
+  "forbidden_substrings": ["newsletter Climat", "Tous droits réservés"]
+}
