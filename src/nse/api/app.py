@@ -7,7 +7,7 @@ import logging
 import sys
 import time
 from collections.abc import Awaitable, Callable
-from typing import Annotated
+from typing import Annotated, Any
 
 import psycopg
 import uvicorn
@@ -22,6 +22,7 @@ from nse.api.search import (
     SearchResponse,
     hybrid_search,
 )
+from nse.api.stats import StatsResponse, collect_stats
 from nse.config import Settings, get_settings
 from nse.embeddings.e5 import Embedder, get_embedder
 from nse.seeds import SeedConfig, load_seed_config
@@ -58,8 +59,9 @@ def create_app(
     *,
     seed_config: SeedConfig | None = None,
     embedder: Embedder | None = None,
+    sqs_client: Any | None = None,
 ) -> FastAPI:
-    """Construct the FastAPI application for `/healthz` and `/v1/search`."""
+    """Construct the FastAPI application for `/healthz`, `/v1/search`, and `/v1/stats`."""
     cfg = settings or get_settings()
     resolved_seeds = seed_config or load_seed_config(cfg.seeds_dir)
 
@@ -166,6 +168,29 @@ def create_app(
                 lang=normalized_lang,
                 limit=limit,
             )
+
+    @app.get("/v1/stats", response_model=StatsResponse)
+    def stats(
+        authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+    ) -> StatsResponse:
+        """Return D18 observability stats behind Bearer API key auth."""
+        token = _extract_bearer_token(authorization)
+        if token is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Missing or invalid Bearer API key.",
+                headers=_UNAUTHORIZED_HEADERS,
+            )
+
+        with psycopg.connect(cfg.database_url) as conn:
+            api_key_record = verify_api_key(conn, token)
+            if api_key_record is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid or revoked Bearer API key.",
+                    headers=_UNAUTHORIZED_HEADERS,
+                )
+            return collect_stats(conn, sqs_client=sqs_client, settings=cfg)
 
     return app
 

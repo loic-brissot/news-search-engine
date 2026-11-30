@@ -160,12 +160,47 @@ class _InMemoryValidationConn:
                                 "bodies_stored": 0,
                                 "body_too_short": 0,
                                 "empty_extractions": 0,
+                                "lang_checks": 0,
                                 "lang_disagreement": 0,
                                 "unsupported_language": 0,
+                                "articles_staged": 0,
                             },
                         )
                         q_entry["pages_fetched"] += pages
                         q_entry["bodies_stored"] += bodies
+                    elif "lang_checks" in q:
+                        day, src_id, lang, checks_delta, disag_delta = params
+                        q_entry = conn.quality_counts.setdefault(
+                            (day, src_id, lang),
+                            {
+                                "pages_fetched": 0,
+                                "bodies_stored": 0,
+                                "body_too_short": 0,
+                                "empty_extractions": 0,
+                                "lang_checks": 0,
+                                "lang_disagreement": 0,
+                                "unsupported_language": 0,
+                                "articles_staged": 0,
+                            },
+                        )
+                        q_entry["lang_checks"] = q_entry.get("lang_checks", 0) + checks_delta
+                        q_entry["lang_disagreement"] += disag_delta
+                    elif "articles_staged" in q:
+                        day, src_id, lang, staged_d, _sum_d, _date_d = params
+                        q_entry = conn.quality_counts.setdefault(
+                            (day, src_id, lang),
+                            {
+                                "pages_fetched": 0,
+                                "bodies_stored": 0,
+                                "body_too_short": 0,
+                                "empty_extractions": 0,
+                                "lang_checks": 0,
+                                "lang_disagreement": 0,
+                                "unsupported_language": 0,
+                                "articles_staged": 0,
+                            },
+                        )
+                        q_entry["articles_staged"] = q_entry.get("articles_staged", 0) + staged_d
                     else:
                         day, src_id, lang, delta = params
                         q_entry = conn.quality_counts.setdefault(

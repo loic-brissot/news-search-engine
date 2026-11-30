@@ -17,9 +17,12 @@ from nse.db.quality import (
     compute_outcome_key,
     record_filtered_reason,
     record_invalid_reason,
+    record_lang_check,
     record_lang_disagreement,
     record_outcome_event,
     record_page_extraction_outcome,
+    record_page_fetch_quality,
+    record_staged_quality_metrics,
 )
 from nse.db.retention import (
     PostgresRetentionReport,
@@ -53,9 +56,12 @@ __all__ = [
     "purge_expired_ctl_rows",
     "record_filtered_reason",
     "record_invalid_reason",
+    "record_lang_check",
     "record_lang_disagreement",
     "record_outcome_event",
     "record_page_extraction_outcome",
+    "record_page_fetch_quality",
+    "record_staged_quality_metrics",
     "run_postgres_retention",
     "week_bounds",
 ]

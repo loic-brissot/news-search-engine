@@ -503,6 +503,9 @@ class _InMemoryOutboxConn:
                         self._one = (article_id,)
                     return
 
+                if "INSERT INTO ops.quality_counts" in q:
+                    return
+
                 raise AssertionError(f"Unexpected SQL in _InMemoryOutboxConn: {q}")
 
             def fetchone(self) -> tuple[Any, ...] | None:

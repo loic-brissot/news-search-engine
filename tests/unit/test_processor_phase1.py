@@ -258,22 +258,67 @@ class FakeRegistryConn:
                     if feed_fingerprint is not None:
                         art["feed_fingerprint"] = feed_fingerprint
                 elif "INSERT INTO ops.quality_counts" in q:
-                    target_day, source_id, lang, delta = params
-                    key = (target_day, source_id, lang)
-                    entry = conn.quality_counts.setdefault(
-                        key,
-                        {
-                            "lang_disagreement": 0,
-                            "unsupported_language": 0,
-                            "body_too_short": 0,
-                        },
-                    )
-                    if "lang_disagreement" in q:
-                        entry["lang_disagreement"] += delta
-                    elif "unsupported_language" in q:
-                        entry["unsupported_language"] += delta
-                    elif "body_too_short" in q:
-                        entry["body_too_short"] += delta
+                    if "lang_checks" in q:
+                        target_day, source_id, lang, checks_delta, disag_delta = params
+                        entry = conn.quality_counts.setdefault(
+                            (target_day, source_id, lang),
+                            {
+                                "lang_checks": 0,
+                                "lang_disagreement": 0,
+                                "unsupported_language": 0,
+                                "body_too_short": 0,
+                                "articles_staged": 0,
+                            },
+                        )
+                        entry["lang_checks"] = entry.get("lang_checks", 0) + checks_delta
+                        entry["lang_disagreement"] = entry.get("lang_disagreement", 0) + disag_delta
+                    elif "articles_staged" in q:
+                        target_day, source_id, lang, staged_d, sum_d, date_d = params
+                        entry = conn.quality_counts.setdefault(
+                            (target_day, source_id, lang),
+                            {
+                                "lang_checks": 0,
+                                "lang_disagreement": 0,
+                                "unsupported_language": 0,
+                                "body_too_short": 0,
+                                "articles_staged": 0,
+                            },
+                        )
+                        entry["articles_staged"] = entry.get("articles_staged", 0) + staged_d
+                        for col in (
+                            "summary_rss",
+                            "summary_meta_description",
+                            "summary_none",
+                        ):
+                            if col in q:
+                                entry[col] = entry.get(col, 0) + sum_d
+                        for col in (
+                            "date_jsonld",
+                            "date_html_meta",
+                            "date_feed",
+                            "date_warc_date",
+                            "date_first_seen",
+                        ):
+                            if col in q:
+                                entry[col] = entry.get(col, 0) + date_d
+                    else:
+                        target_day, source_id, lang, delta = params
+                        entry = conn.quality_counts.setdefault(
+                            (target_day, source_id, lang),
+                            {
+                                "lang_checks": 0,
+                                "lang_disagreement": 0,
+                                "unsupported_language": 0,
+                                "body_too_short": 0,
+                                "articles_staged": 0,
+                            },
+                        )
+                        if "lang_disagreement" in q:
+                            entry["lang_disagreement"] += delta
+                        elif "unsupported_language" in q:
+                            entry["unsupported_language"] += delta
+                        elif "body_too_short" in q:
+                            entry["body_too_short"] += delta
                 elif "FROM ctl.blocklist" in q:
                     if len(params) == 2:
                         hosts, url = params

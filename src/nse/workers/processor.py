@@ -33,8 +33,9 @@ from nse.contracts.snapshots import (
 )
 from nse.db.blocklist import is_blocked
 from nse.db.quality import (
-    record_lang_disagreement,
+    record_lang_check,
     record_page_extraction_outcome,
+    record_staged_quality_metrics,
 )
 from nse.embeddings.e5 import Embedder, build_passage_text, get_embedder
 from nse.extraction import extract_article
@@ -844,13 +845,13 @@ class Processor:
             predictor=active_detector,
         )
         if not lang_result.accepted:
-            if lang_result.lang_disagreement:
-                record_lang_disagreement(
-                    conn,
-                    publisher.id,
-                    lang_result.lang,
-                    day=staged_at.date(),
-                )
+            record_lang_check(
+                conn,
+                publisher.id,
+                lang_result.lang,
+                disagreement=lang_result.lang_disagreement,
+                day=staged_at.date(),
+            )
             filtered_reason = lang_result.filtered_reason or FilteredReason.UNSUPPORTED_LANGUAGE
             routed = route_filtered_outcome(
                 conn,
@@ -924,13 +925,13 @@ class Processor:
                 inflight_staging_key=inflight_staging_key,
             )
 
-        if lang_result.lang_disagreement:
-            record_lang_disagreement(
-                conn,
-                publisher.id,
-                lang_result.lang,
-                day=staged_at.date(),
-            )
+        record_lang_check(
+            conn,
+            publisher.id,
+            lang_result.lang,
+            disagreement=lang_result.lang_disagreement,
+            day=staged_at.date(),
+        )
 
         # If an earlier written snapshot exists and s3_client supports reading, merge onto it so
         # Phase 2 fields (body, canonical_url, jsonld date) are never lost on a feed update.
@@ -1112,6 +1113,15 @@ class Processor:
             raw_url=identity.normalized_url,
             emitted_key=message.emitted_key,
         )
+        if built_snapshot is not None:
+            record_staged_quality_metrics(
+                conn,
+                publisher.id,
+                built_snapshot.lang,
+                summary_source=built_snapshot.summary_source,
+                published_at_source=built_snapshot.published_at_source,
+                day=staged_at.date(),
+            )
 
         effective_sqs = sqs_client if sqs_client is not None else self.sqs_client
         effective_fetch_url = (
@@ -1454,13 +1464,13 @@ class Processor:
             supported_languages=self.seed_config.supported_languages,
             predictor=active_detector,
         )
-        if lang_result.lang_disagreement:
-            record_lang_disagreement(
-                conn,
-                publisher.id,
-                lang_result.lang,
-                day=staged_at.date(),
-            )
+        record_lang_check(
+            conn,
+            publisher.id,
+            lang_result.lang,
+            disagreement=lang_result.lang_disagreement,
+            day=staged_at.date(),
+        )
         if not lang_result.accepted:
             filtered_reason = lang_result.filtered_reason or FilteredReason.UNSUPPORTED_LANGUAGE
             routed_lang = route_filtered_outcome(
@@ -1766,6 +1776,15 @@ class Processor:
                 )
                 staged_short_version = staged_short.version
                 staged_short_key = staged_short.staging_key
+                if built_short is not None:
+                    record_staged_quality_metrics(
+                        conn,
+                        publisher.id,
+                        built_short.lang,
+                        summary_source=built_short.summary_source,
+                        published_at_source=built_short.published_at_source,
+                        day=staged_at.date(),
+                    )
 
             complete_phase2_fetch(
                 conn,
@@ -1904,6 +1923,15 @@ class Processor:
             body_stored=merged.body_text is not None,
             day=staged_at.date(),
         )
+        if built_snapshot is not None:
+            record_staged_quality_metrics(
+                conn,
+                publisher.id,
+                built_snapshot.lang,
+                summary_source=built_snapshot.summary_source,
+                published_at_source=built_snapshot.published_at_source,
+                day=staged_at.date(),
+            )
         complete_phase2_fetch(
             conn,
             survivor_id,

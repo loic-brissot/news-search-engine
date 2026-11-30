@@ -17,7 +17,7 @@ from nse.contracts.reasons import (
     RejectionReason,
     outcome_for_reason,
 )
-from nse.contracts.snapshots import IngestPath
+from nse.contracts.snapshots import IngestPath, PublishedAtSource, SummarySource
 from nse.politeness.state import ensure_connection_idle
 from nse.staging.keys import coerce_utc_datetime, utc_hour_floor
 
@@ -420,4 +420,113 @@ def record_page_extraction_outcome(
                 updated_at = now();
             """,
             (target_day, clean_source, clean_lang, count, bodies_delta),
+        )
+
+
+record_page_fetch_quality = record_page_extraction_outcome
+
+
+def record_lang_check(
+    conn: psycopg.Connection[Any],
+    source_id: str,
+    lang: str,
+    *,
+    disagreement: bool = False,
+    day: date | None = None,
+    at: datetime | None = None,
+    count: int = 1,
+) -> None:
+    """Increment `lang_checks` (and `lang_disagreement` when `disagreement` is True)."""
+    if count <= 0:
+        raise ValueError(f"count must be > 0, got {count!r}")
+    clean_source = _require_non_empty(source_id, "source_id")
+    clean_lang = _require_non_empty(lang, "lang").lower()
+    target_day = _resolve_day(day, at)
+    disagreement_delta = count if disagreement else 0
+    ensure_connection_idle(conn)
+
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO ops.quality_counts (
+                day,
+                source_id,
+                lang,
+                lang_checks,
+                lang_disagreement,
+                updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, now())
+            ON CONFLICT (day, source_id, lang) DO UPDATE SET
+                lang_checks = ops.quality_counts.lang_checks + EXCLUDED.lang_checks,
+                lang_disagreement = (
+                    ops.quality_counts.lang_disagreement + EXCLUDED.lang_disagreement
+                ),
+                updated_at = now();
+            """,
+            (target_day, clean_source, clean_lang, count, disagreement_delta),
+        )
+
+
+_SUMMARY_COLUMN_BY_SOURCE: dict[SummarySource, str] = {
+    "rss": "summary_rss",
+    "meta_description": "summary_meta_description",
+    "none": "summary_none",
+}
+
+_DATE_COLUMN_BY_SOURCE: dict[PublishedAtSource, str] = {
+    "jsonld": "date_jsonld",
+    "html_meta": "date_html_meta",
+    "feed": "date_feed",
+    "warc_date": "date_warc_date",
+    "first_seen": "date_first_seen",
+}
+
+
+def record_staged_quality_metrics(
+    conn: psycopg.Connection[Any],
+    source_id: str,
+    lang: str,
+    *,
+    summary_source: SummarySource,
+    published_at_source: PublishedAtSource,
+    day: date | None = None,
+    at: datetime | None = None,
+    count: int = 1,
+) -> None:
+    """Increment `articles_staged`, summary coverage, and date source mix counters."""
+    if count <= 0:
+        raise ValueError(f"count must be > 0, got {count!r}")
+    if summary_source not in _SUMMARY_COLUMN_BY_SOURCE:
+        raise ValueError(f"Unsupported summary_source: {summary_source!r}")
+    if published_at_source not in _DATE_COLUMN_BY_SOURCE:
+        raise ValueError(f"Unsupported published_at_source: {published_at_source!r}")
+
+    clean_source = _require_non_empty(source_id, "source_id")
+    clean_lang = _require_non_empty(lang, "lang").lower()
+    target_day = _resolve_day(day, at)
+    summary_col = _SUMMARY_COLUMN_BY_SOURCE[summary_source]
+    date_col = _DATE_COLUMN_BY_SOURCE[published_at_source]
+    ensure_connection_idle(conn)
+
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            f"""
+            INSERT INTO ops.quality_counts (
+                day,
+                source_id,
+                lang,
+                articles_staged,
+                {summary_col},
+                {date_col},
+                updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, now())
+            ON CONFLICT (day, source_id, lang) DO UPDATE SET
+                articles_staged = ops.quality_counts.articles_staged + EXCLUDED.articles_staged,
+                {summary_col} = ops.quality_counts.{summary_col} + EXCLUDED.{summary_col},
+                {date_col} = ops.quality_counts.{date_col} + EXCLUDED.{date_col},
+                updated_at = now();
+            """,
+            (target_day, clean_source, clean_lang, count, count, count),
         )
