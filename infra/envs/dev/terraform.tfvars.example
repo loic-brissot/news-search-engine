@@ -1,2 +1,6 @@
 # Copy to terraform.tfvars (git-ignored) and set your alert recipient email.
 alert_email = "alerts@example.com"
+
+# Optional overrides:
+# staging_retention_days = 7    # Must be an integer > 3 (72h tolerated lake outage)
+# bucket_force_destroy   = false # Set true only when tearing down non-empty buckets

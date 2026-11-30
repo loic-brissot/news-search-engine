@@ -1,7 +1,7 @@
 ---
 id: TASK-16
 title: Terraform storage, queues, S3 notifications and Glue catalog
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-29T10:43:00Z'
 labels:
@@ -26,18 +26,18 @@ S3, SQS and Glue are the real managed services (D6). Retention (section 4.4): br
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every bucket has S3 Block Public Access and SSE-S3
-- [ ] #2 Lifecycle rules expire bronze after 30 days, staging after `staging_retention_days` (default 7) and quarantine after 30 days
-- [ ] #3 Validation rejects a `staging_retention_days` value of 3 or less
-- [ ] #4 Queues process, article-fetch, index-live and index-backfill each have a DLQ with maxReceiveCount 5 and 14-day retention
-- [ ] #5 Objects under `staging/v1/path=live/` notify index-live and objects under `staging/v1/path=backfill/` notify index-backfill
-- [ ] #6 A Glue database for the silver tables exists
+- [x] #1 Every bucket has S3 Block Public Access and SSE-S3
+- [x] #2 Lifecycle rules expire bronze after 30 days, staging after `staging_retention_days` (default 7) and quarantine after 30 days
+- [x] #3 Validation rejects a `staging_retention_days` value of 3 or less
+- [x] #4 Queues process, article-fetch, index-live and index-backfill each have a DLQ with maxReceiveCount 5 and 14-day retention
+- [x] #5 Objects under `staging/v1/path=live/` notify index-live and objects under `staging/v1/path=backfill/` notify index-backfill
+- [x] #6 A Glue database for the silver tables exists
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->
