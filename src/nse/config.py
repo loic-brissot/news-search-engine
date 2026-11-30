@@ -133,6 +133,10 @@ class Settings(BaseSettings):
     feed_poll_interval_seconds: int = Field(default=300, ge=1)
     http_timeout_seconds: float = Field(default=15.0, gt=0.0)
 
+    # CloudWatch custom metrics (D18, §8)
+    metrics_enabled: bool | None = Field(default=None)
+    metrics_publish_interval_seconds: int = Field(default=60, ge=1)
+
     # API server
     api_host: str = Field(default="0.0.0.0")
     api_port: int = Field(default=8000)
@@ -153,6 +157,8 @@ class Settings(BaseSettings):
                 self.aws_endpoint_url = None
             else:
                 self.aws_endpoint_url = f"http://localhost:{self.moto_port}"
+        if self.metrics_enabled is None:
+            self.metrics_enabled = self.aws_endpoint_url is None
         validate_retention_config(
             self.lake_bodies_retention_days,
             self.serve_retention_days,

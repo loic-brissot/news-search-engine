@@ -44,6 +44,7 @@ from nse.lake.tables import (
     get_table_watermark,
     record_watermark_snapshot,
 )
+from nse.metrics import CloudWatchMetricsPublisher
 from nse.reconciliation.logs import (
     LakeAppliedRow,
     LakeTableName,
@@ -1320,6 +1321,83 @@ def _last_maintenance_day(conn: psycopg.Connection[Any]) -> date | None:
     return None
 
 
+def collect_and_record_lake_metrics(
+    conn: psycopg.Connection[Any],
+    committer: LakeCommitter,
+    metrics: CloudWatchMetricsPublisher,
+    *,
+    now: datetime | None = None,
+    lake_gap_detected: bool = False,
+) -> None:
+    """Collect lake, reconciliation, freshness, and feed-health gauges for CloudWatch (D18)."""
+    now_utc = coerce_utc_datetime(now, field_name="now") if now is not None else datetime.now(UTC)
+
+    try:
+        articles_wm = committer.get_watermarks().get("articles")
+    except Exception as exc:
+        logger.warning("Failed to read articles watermark for CloudWatch metrics: %s", exc)
+        articles_wm = None
+
+    if articles_wm is not None:
+        lag_hours = max(0.0, (now_utc - articles_wm).total_seconds() / 3600.0)
+        metrics.set_gauge("lake_watermark_lag_hours", lag_hours)
+
+    metrics.set_gauge("lake_gap", 1.0 if lake_gap_detected else 0.0)
+
+    if not hasattr(conn, "transaction") or not hasattr(conn, "cursor"):
+        return
+
+    window_start_24h = now_utc - timedelta(hours=24)
+    try:
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM ops.tieout_results
+                    WHERE hour >= %s
+                      AND recon_divergence
+                );
+                """,
+                (window_start_24h,),
+            )
+            recon_row = cur.fetchone()
+            has_recon_div = bool(recon_row is not None and recon_row[0])
+            metrics.set_gauge("recon_divergence", 1.0 if has_recon_div else 0.0)
+
+            cur.execute(
+                """
+                SELECT percentile_cont(0.95) WITHIN GROUP (
+                    ORDER BY GREATEST(0.0, EXTRACT(EPOCH FROM (indexed_at - first_seen_at)))
+                )
+                FROM serve.articles
+                WHERE ingest_path = 'live'
+                  AND indexed_at >= %s;
+                """,
+                (window_start_24h,),
+            )
+            lag_row = cur.fetchone()
+            if lag_row is not None and lag_row[0] is not None:
+                metrics.set_gauge("pipeline_lag_p95_seconds", float(lag_row[0]))
+
+            cur.execute(
+                """
+                SELECT
+                    COUNT(*) FILTER (WHERE NOT disabled)::bigint AS enabled,
+                    COUNT(*) FILTER (WHERE NOT disabled AND is_stale)::bigint AS stale
+                FROM ctl.feed_poll_state;
+                """
+            )
+            feed_row = cur.fetchone()
+            if feed_row is not None:
+                enabled = int(feed_row[0])
+                stale = int(feed_row[1])
+                ratio = (stale / enabled) if enabled > 0 else 0.0
+                metrics.set_gauge("feeds_stale_ratio", ratio)
+    except psycopg.Error as exc:
+        logger.warning("Failed to query Postgres metrics for CloudWatch: %s", exc)
+
+
 def run_lake_committer_loop(
     settings: Settings | None = None,
     *,
@@ -1333,6 +1411,7 @@ def run_lake_committer_loop(
     stop_event: threading.Event | None = None,
     monotonic: Callable[[], float] = time.monotonic,
     now_fn: Callable[[], datetime] | None = None,
+    metrics_publisher: CloudWatchMetricsPublisher | None = None,
 ) -> int:
     """Run the lake-committer service (sweeper, hourly tie-outs, daily maintenance; D6, §5.1)."""
     cfg = settings or get_settings()
@@ -1386,112 +1465,143 @@ def run_lake_committer_loop(
     next_sweep_at = monotonic()
     next_commit_at = next_sweep_at
     next_reconcile_at = next_sweep_at if reconcile else next_sweep_at + reconcile_interval_seconds
+    metrics_interval = cfg.metrics_publish_interval_seconds
+    next_metrics_at = next_sweep_at
     iterations = 0
     one_shot = once or reconcile or maintenance
+    lake_gap_detected = False
+    metrics = metrics_publisher or CloudWatchMetricsPublisher.from_settings(cfg)
 
-    while not shutdown.is_set():
-        now_mono = monotonic()
-        now_utc = now_fn() if now_fn is not None else datetime.now(UTC)
-        due_sweep = (once and not reconcile and not maintenance) or (
-            not one_shot and now_mono >= next_sweep_at
-        )
-        due_commit = (once and not reconcile and not maintenance) or (
-            not one_shot and now_mono >= next_commit_at
-        )
-        due_reconcile = reconcile or (not one_shot and now_mono >= next_reconcile_at)
-        due_maintenance = maintenance or (
-            not one_shot and is_daily_maintenance_due(now_utc, last_maintenance_day)
-        )
+    with metrics:
+        while not shutdown.is_set():
+            now_mono = monotonic()
+            now_utc = now_fn() if now_fn is not None else datetime.now(UTC)
+            due_sweep = (once and not reconcile and not maintenance) or (
+                not one_shot and now_mono >= next_sweep_at
+            )
+            due_commit = (once and not reconcile and not maintenance) or (
+                not one_shot and now_mono >= next_commit_at
+            )
+            due_reconcile = reconcile or (not one_shot and now_mono >= next_reconcile_at)
+            due_maintenance = maintenance or (
+                not one_shot and is_daily_maintenance_due(now_utc, last_maintenance_day)
+            )
+            due_metrics = one_shot or now_mono >= next_metrics_at
 
-        if due_sweep or due_commit or due_reconcile or due_maintenance:
-            current_utc = now_fn() if now_fn is not None else None
-            with psycopg.connect(cfg.database_url) as conn:
-                if due_sweep:
-                    sweep_result = sweep_stale_intents(
-                        conn,
-                        s3_client,
-                        bucket=cfg.staging_bucket,
-                        stale_after=committer.intent_stale_after,
-                        now=current_utc,
-                    )
-                    if sweep_result.inspected > 0:
-                        logger.info(
-                            "Swept staging intents: inspected=%d confirmed=%d abandoned=%d",
-                            sweep_result.inspected,
-                            sweep_result.confirmed,
-                            sweep_result.abandoned,
+            if due_sweep or due_commit or due_reconcile or due_maintenance or due_metrics:
+                current_utc = now_fn() if now_fn is not None else None
+                with psycopg.connect(cfg.database_url) as conn:
+                    if due_sweep:
+                        sweep_result = sweep_stale_intents(
+                            conn,
+                            s3_client,
+                            bucket=cfg.staging_bucket,
+                            stale_after=committer.intent_stale_after,
+                            now=current_utc,
                         )
-                    next_sweep_at = now_mono + sweep_interval
-
-                if due_commit:
-                    commit_results = committer.commit_pending_hours(
-                        conn,
-                        s3_client,
-                        now=current_utc,
-                    )
-                    for res in commit_results:
-                        if res.skipped_unfinished_intents:
+                        if sweep_result.inspected > 0:
                             logger.info(
-                                "Lake commit paused on unfinished intents for hour=%s",
-                                res.hour.isoformat(),
+                                "Swept staging intents: inspected=%d confirmed=%d abandoned=%d",
+                                sweep_result.inspected,
+                                sweep_result.confirmed,
+                                sweep_result.abandoned,
                             )
-                        else:
-                            logger.info(
-                                "Committed hour=%s tables=%s upserted=%d deleted=%d "
-                                "bodies=%d aliases=%d",
-                                res.hour.isoformat(),
-                                ",".join(res.tables_committed),
-                                res.articles_upserted,
-                                res.articles_deleted,
-                                res.bodies_appended,
-                                res.aliases_appended,
+                        next_sweep_at = now_mono + sweep_interval
+
+                    if due_commit:
+                        try:
+                            commit_results = committer.commit_pending_hours(
+                                conn,
+                                s3_client,
+                                now=current_utc,
                             )
-                    next_commit_at = now_mono + commit_interval
+                            lake_gap_detected = False
+                            for res in commit_results:
+                                if res.skipped_unfinished_intents:
+                                    logger.info(
+                                        "Lake commit paused on unfinished intents for hour=%s",
+                                        res.hour.isoformat(),
+                                    )
+                                else:
+                                    logger.info(
+                                        "Committed hour=%s tables=%s upserted=%d deleted=%d "
+                                        "bodies=%d aliases=%d",
+                                        res.hour.isoformat(),
+                                        ",".join(res.tables_committed),
+                                        res.articles_upserted,
+                                        res.articles_deleted,
+                                        res.bodies_appended,
+                                        res.aliases_appended,
+                                    )
+                        except LakeGapError:
+                            lake_gap_detected = True
+                            logger.exception("LakeGapError during pending-hour commit")
+                            if one_shot:
+                                collect_and_record_lake_metrics(
+                                    conn,
+                                    committer,
+                                    metrics,
+                                    now=current_utc or now_utc,
+                                    lake_gap_detected=True,
+                                )
+                                raise
+                        next_commit_at = now_mono + commit_interval
 
-                if due_reconcile:
-                    sqs_client = _create_sqs_client(cfg)
-                    live_url, backfill_url, index_depth, dlq_depths = (
-                        _resolve_reconciliation_queues(sqs_client, cfg)
-                    )
-                    recon_reports = committer.run_reconciliation_once(
-                        conn,
-                        now=current_utc,
-                        sqs_client=sqs_client,
-                        index_live_queue_url=live_url,
-                        index_backfill_queue_url=backfill_url,
-                        dlq_depth_map=dlq_depths,
-                        index_queue_depth=index_depth,
-                    )
-                    for report in recon_reports:
-                        if report.has_divergence or report.replayed_t2_keys > 0:
-                            logger.info(
-                                "Reconciled hour=%s has_divergence=%s replayed_t2=%d",
-                                report.hour.isoformat(),
-                                report.has_divergence,
-                                report.replayed_t2_keys,
-                            )
-                    next_reconcile_at = now_mono + reconcile_interval_seconds
+                    if due_reconcile:
+                        sqs_client = _create_sqs_client(cfg)
+                        live_url, backfill_url, index_depth, dlq_depths = (
+                            _resolve_reconciliation_queues(sqs_client, cfg)
+                        )
+                        recon_reports = committer.run_reconciliation_once(
+                            conn,
+                            now=current_utc,
+                            sqs_client=sqs_client,
+                            index_live_queue_url=live_url,
+                            index_backfill_queue_url=backfill_url,
+                            dlq_depth_map=dlq_depths,
+                            index_queue_depth=index_depth,
+                        )
+                        for report in recon_reports:
+                            if report.has_divergence or report.replayed_t2_keys > 0:
+                                logger.info(
+                                    "Reconciled hour=%s has_divergence=%s replayed_t2=%d",
+                                    report.hour.isoformat(),
+                                    report.has_divergence,
+                                    report.replayed_t2_keys,
+                                )
+                        next_reconcile_at = now_mono + reconcile_interval_seconds
 
-                if due_maintenance:
-                    run_daily_maintenance(
-                        conn,
-                        catalog=catalog,
-                        s3_client=s3_client,
-                        settings=cfg,
-                        now=current_utc,
-                    )
-                    last_maintenance_day = (current_utc or now_utc).astimezone(UTC).date()
+                    if due_maintenance:
+                        run_daily_maintenance(
+                            conn,
+                            catalog=catalog,
+                            s3_client=s3_client,
+                            settings=cfg,
+                            now=current_utc,
+                        )
+                        last_maintenance_day = (current_utc or now_utc).astimezone(UTC).date()
 
-        iterations += 1
-        if one_shot or (max_iterations is not None and iterations >= max_iterations):
-            break
+                    if due_metrics:
+                        collect_and_record_lake_metrics(
+                            conn,
+                            committer,
+                            metrics,
+                            now=current_utc or now_utc,
+                            lake_gap_detected=lake_gap_detected,
+                        )
+                        next_metrics_at = now_mono + metrics_interval
 
-        sleep_for = max(
-            0.0,
-            min(next_sweep_at, next_commit_at, next_reconcile_at) - monotonic(),
-        )
-        if sleep_for > 0:
-            shutdown.wait(timeout=sleep_for)
+            iterations += 1
+            if one_shot or (max_iterations is not None and iterations >= max_iterations):
+                break
+
+            sleep_for = max(
+                0.0,
+                min(next_sweep_at, next_commit_at, next_reconcile_at, next_metrics_at)
+                - monotonic(),
+            )
+            if sleep_for > 0:
+                shutdown.wait(timeout=sleep_for)
 
     return 0
 

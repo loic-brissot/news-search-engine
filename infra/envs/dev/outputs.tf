@@ -272,6 +272,18 @@ output "ec2_auto_recovery_alarm_name" {
   value       = aws_cloudwatch_metric_alarm.ec2_auto_recovery.alarm_name
 }
 
+output "alarm_names" {
+  description = "Names of all Tier-1 CloudWatch metric alarms."
+  value = [
+    aws_cloudwatch_metric_alarm.ec2_auto_recovery.alarm_name,
+    aws_cloudwatch_metric_alarm.dlq_not_empty.alarm_name,
+    aws_cloudwatch_metric_alarm.ingestion_stopped.alarm_name,
+    aws_cloudwatch_metric_alarm.lake_behind.alarm_name,
+    aws_cloudwatch_metric_alarm.recon_divergence.alarm_name,
+    aws_cloudwatch_metric_alarm.api_5xx_rate.alarm_name,
+  ]
+}
+
 output "weekly_budget_name" {
   description = "Name of the AWS Budget enforcing the $20/week ($80/month) cost ceiling."
   value       = aws_budgets_budget.weekly_ceiling.name

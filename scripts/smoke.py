@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -33,12 +34,20 @@ EXPECTED_COMPOSE_SERVICES: tuple[str, ...] = (
     "api",
 )
 HEALTHCHECK_REQUIRED_SERVICES: frozenset[str] = frozenset({"postgres", "api"})
+LIVE_QUEUE_NAMES: tuple[str, ...] = (
+    "nse-process",
+    "nse-article-fetch",
+    "nse-index-live",
+    "nse-index-backfill",
+)
 DLQ_NAMES: tuple[str, ...] = (
     "nse-process-dlq",
     "nse-article-fetch-dlq",
     "nse-index-live-dlq",
     "nse-index-backfill-dlq",
 )
+FRESHNESS_SLO_SECONDS: float = 900.0
+QUEUE_AGE_SLO_SECONDS: float = 900.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +61,14 @@ class DlqStatus:
     @property
     def total(self) -> int:
         return self.visible + self.not_visible
+
+
+@dataclass(frozen=True, slots=True)
+class LiveQueueAge:
+    """Oldest message age snapshot for a live SQS queue."""
+
+    queue_name: str
+    oldest_age_seconds: float
 
 
 def ensure_aws_profile(env: dict[str, str] | None = None) -> str:
@@ -189,6 +206,74 @@ def evaluate_search_response(
     return hits, []
 
 
+def evaluate_stats_response(
+    status_code: int,
+    payload: dict[str, Any] | None,
+    *,
+    max_pipeline_lag_seconds: float = FRESHNESS_SLO_SECONDS,
+) -> tuple[float | None, float | None, int, list[str]]:
+    """Validate authenticated `/v1/stats` freshness against the 15-minute SLO."""
+    if status_code != 200:
+        return None, None, 0, [f"/v1/stats returned HTTP {status_code}, expected 200."]
+    if not isinstance(payload, dict) or not isinstance(payload.get("freshness"), dict):
+        return None, None, 0, ["/v1/stats response JSON missing 'freshness' object."]
+
+    freshness = payload["freshness"]
+    sample_size = int(freshness.get("sample_size") or 0)
+    raw_discovery = freshness.get("discovery_lag_p95_seconds")
+    raw_pipeline = freshness.get("pipeline_lag_p95_seconds")
+    discovery_p95 = float(raw_discovery) if raw_discovery is not None else None
+    pipeline_p95 = float(raw_pipeline) if raw_pipeline is not None else None
+
+    errors: list[str] = []
+    if sample_size > 0 and pipeline_p95 is not None and pipeline_p95 > max_pipeline_lag_seconds:
+        errors.append(
+            f"/v1/stats freshness SLO breached: pipeline_lag_p95_seconds={pipeline_p95:.1f}s "
+            f"(exceeds {max_pipeline_lag_seconds:.0f}s)."
+        )
+    return discovery_p95, pipeline_p95, sample_size, errors
+
+
+def check_live_queue_ages(
+    cloudwatch_client: Any,
+    *,
+    queue_names: tuple[str, ...] = LIVE_QUEUE_NAMES,
+    max_age_seconds: float = QUEUE_AGE_SLO_SECONDS,
+    now: datetime | None = None,
+) -> tuple[list[LiveQueueAge], list[str]]:
+    """Check `ApproximateAgeOfOldestMessage` <= 15 minutes across all 4 live SQS queues."""
+    end_time = now.astimezone(UTC) if now is not None else datetime.now(UTC)
+    start_time = end_time - timedelta(minutes=5)
+    ages: list[LiveQueueAge] = []
+    errors: list[str] = []
+
+    for queue_name in queue_names:
+        try:
+            resp = cloudwatch_client.get_metric_statistics(
+                Namespace="AWS/SQS",
+                MetricName="ApproximateAgeOfOldestMessage",
+                Dimensions=[{"Name": "QueueName", "Value": queue_name}],
+                StartTime=start_time,
+                EndTime=end_time,
+                Period=60,
+                Statistics=["Maximum"],
+            )
+            datapoints = resp.get("Datapoints", [])
+            oldest_age = max(float(dp["Maximum"]) for dp in datapoints) if datapoints else 0.0
+        except (ClientError, BotoCoreError, KeyError, ValueError) as exc:
+            errors.append(f"Failed to inspect CloudWatch age for queue '{queue_name}': {exc}")
+            continue
+
+        ages.append(LiveQueueAge(queue_name=queue_name, oldest_age_seconds=oldest_age))
+        if oldest_age > max_age_seconds:
+            errors.append(
+                f"Live queue '{queue_name}' oldest message age is {oldest_age:.1f}s "
+                f"(exceeds {max_age_seconds:.0f}s SLO)."
+            )
+
+    return ages, errors
+
+
 def check_dlqs(
     sqs_client: Any,
     *,
@@ -287,9 +372,9 @@ try:
 except FileNotFoundError:
     api_key = ""
 
-def call_search(token):
+def call_api(path, token):
     req = urllib.request.Request(
-        "http://127.0.0.1:8000/v1/search?q=news",
+        f"http://127.0.0.1:8000{path}",
         headers={"Authorization": f"Bearer {token}"},
     )
     try:
@@ -304,7 +389,7 @@ search_status = 0
 search_payload = None
 search_error = None
 if api_key:
-    search_status, search_payload, search_error = call_search(api_key)
+    search_status, search_payload, search_error = call_api("/v1/search?q=news", api_key)
 
 if not api_key or search_status == 401:
     create_proc = run_cmd(
@@ -329,9 +414,17 @@ if not api_key or search_status == 401:
             fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(api_key + "\n")
-            search_status, search_payload, search_error = call_search(api_key)
+            search_status, search_payload, search_error = call_api("/v1/search?q=news", api_key)
     else:
         search_error = f"Failed to create smoke API key: {create_proc.stderr.strip()}"
+
+stats_status = 0
+stats_payload = None
+stats_error = None
+if api_key:
+    stats_status, stats_payload, stats_error = call_api("/v1/stats", api_key)
+else:
+    stats_error = "No smoke API key available for /v1/stats."
 
 print(json.dumps({
     "compose_ps_returncode": ps_proc.returncode,
@@ -343,6 +436,9 @@ print(json.dumps({
     "search_status": search_status,
     "search_payload": search_payload,
     "search_error": search_error,
+    "stats_status": stats_status,
+    "stats_payload": stats_payload,
+    "stats_error": stats_error,
 }))
 """.strip()
 
@@ -403,10 +499,11 @@ def evaluate_probe_and_dlqs(
     probe: dict[str, Any],
     sqs_client: Any,
     *,
+    cloudwatch_client: Any | None = None,
     expected_version: str | None = None,
     require_results: bool = False,
 ) -> tuple[bool, list[str], list[str]]:
-    """Evaluate remote probe payload and SQS DLQs; return `(passed, info_lines, errors)`."""
+    """Evaluate remote probe payload, SQS DLQs, and live queue ages."""
     errors: list[str] = []
     info: list[str] = []
 
@@ -452,11 +549,37 @@ def evaluate_probe_and_dlqs(
     if not search_errors:
         info.append(f"[OK] Authenticated /v1/search?q=news HTTP 200 hits={hits}")
 
+    stats_status = int(probe.get("stats_status") or 0)
+    stats_payload = probe.get("stats_payload")
+    discovery_p95, pipeline_p95, sample_size, stats_errors = evaluate_stats_response(
+        stats_status,
+        stats_payload,
+    )
+    if probe.get("stats_error") and stats_errors:
+        stats_errors.append(f"/v1/stats detail: {probe['stats_error']}")
+    errors.extend(stats_errors)
+    if not stats_errors:
+        disc_str = f"{discovery_p95:.1f}s" if discovery_p95 is not None else "n/a"
+        pipe_str = f"{pipeline_p95:.1f}s" if pipeline_p95 is not None else "n/a"
+        info.append(
+            f"[OK] Authenticated /v1/stats HTTP 200 sample_size={sample_size} "
+            f"discovery_lag_p95_seconds={disc_str} pipeline_lag_p95_seconds={pipe_str}"
+        )
+
     dlq_statuses, dlq_errors = check_dlqs(sqs_client)
     errors.extend(dlq_errors)
     if not dlq_errors:
         summary = ", ".join(f"{d.queue_name}=0" for d in dlq_statuses)
         info.append(f"[OK] All 4 DLQs empty ({summary})")
+
+    if cloudwatch_client is not None:
+        queue_ages, age_errors = check_live_queue_ages(cloudwatch_client)
+        errors.extend(age_errors)
+        if not age_errors:
+            age_summary = ", ".join(
+                f"{q.queue_name}={q.oldest_age_seconds:.0f}s" for q in queue_ages
+            )
+            info.append(f"[OK] All 4 live queues oldest message <= 900s ({age_summary})")
 
     return (len(errors) == 0), info, errors
 
@@ -480,6 +603,7 @@ def run_smoke(
         target_id = instance_id or resolve_node_instance_id(active_session, env_dir=env_dir)
         ssm_client = active_session.client("ssm", region_name=AWS_REGION)
         sqs_client = active_session.client("sqs", region_name=AWS_REGION)
+        cloudwatch_client = active_session.client("cloudwatch", region_name=AWS_REGION)
         probe = run_ssm_probe(ssm_client, target_id)
     except (RuntimeError, ClientError, BotoCoreError, json.JSONDecodeError) as exc:
         print(f"ERROR: Smoke check execution failed: {exc}", file=sys.stderr)
@@ -488,6 +612,7 @@ def run_smoke(
     passed, info_lines, errors = evaluate_probe_and_dlqs(
         probe,
         sqs_client,
+        cloudwatch_client=cloudwatch_client,
         expected_version=expected_version,
         require_results=require_results,
     )

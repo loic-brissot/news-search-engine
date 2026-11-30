@@ -123,8 +123,10 @@ def test_compose_yaml_structure_limits_logging_and_aws_env() -> None:
                 "NSE_QUEUE_ARTICLE_FETCH",
                 "NSE_QUEUE_INDEX_LIVE",
                 "NSE_QUEUE_INDEX_BACKFILL",
+                "NSE_METRICS_ENABLED",
             ):
                 assert required_key in env
+            assert env["NSE_METRICS_ENABLED"] == "${NSE_METRICS_ENABLED:-true}"
 
     # Total continuously running memory fits cleanly on a 4 GB t4g.medium
     assert daemon_mem_mib <= 4096
@@ -399,6 +401,15 @@ def _healthy_probe() -> dict[str, Any]:
         "search_status": 200,
         "search_payload": {"results": [{"id": "a1"}]},
         "search_error": None,
+        "stats_status": 200,
+        "stats_payload": {
+            "freshness": {
+                "sample_size": 12,
+                "discovery_lag_p95_seconds": 420.0,
+                "pipeline_lag_p95_seconds": 85.0,
+            }
+        },
+        "stats_error": None,
     }
 
 
@@ -423,16 +434,72 @@ def _mock_sqs_client(dlq_counts: dict[str, tuple[int, int]] | None = None) -> Ma
     return sqs
 
 
+def _mock_cloudwatch_client(queue_ages: dict[str, list[float]] | None = None) -> MagicMock:
+    ages = queue_ages or {}
+    cw = MagicMock()
+
+    def get_stats(**kwargs: Any) -> dict[str, Any]:
+        dims = kwargs.get("Dimensions", [])
+        qname = next((d["Value"] for d in dims if d["Name"] == "QueueName"), "")
+        vals = ages.get(qname, [])
+        return {"Datapoints": [{"Maximum": v} for v in vals]}
+
+    cw.get_metric_statistics.side_effect = get_stats
+    return cw
+
+
 def test_smoke_passes_when_all_healthy_and_dlqs_empty() -> None:
     passed, info, errors = smoke_mod.evaluate_probe_and_dlqs(
         _healthy_probe(),
         _mock_sqs_client(),
+        cloudwatch_client=_mock_cloudwatch_client({"nse-process": [12.0]}),
         expected_version="0.0.0",
         require_results=True,
     )
     assert passed is True
     assert errors == []
-    assert len(info) == 4
+    assert len(info) == 6
+    assert any("pipeline_lag_p95_seconds=85.0s" in line for line in info)
+    assert any("nse-process=12s" in line and "nse-index-live=0s" in line for line in info)
+
+
+def test_smoke_fails_on_stale_stats_or_old_live_queue_message() -> None:
+    # Freshness SLO breach: pipeline_lag_p95_seconds > 900s when sample_size > 0
+    stale_stats_probe = _healthy_probe()
+    stale_stats_probe["stats_payload"] = {
+        "freshness": {
+            "sample_size": 5,
+            "discovery_lag_p95_seconds": 1200.0,
+            "pipeline_lag_p95_seconds": 950.5,
+        }
+    }
+    passed, _info, errors = smoke_mod.evaluate_probe_and_dlqs(
+        stale_stats_probe,
+        _mock_sqs_client(),
+        cloudwatch_client=_mock_cloudwatch_client(),
+    )
+    assert passed is False
+    assert any("freshness SLO breached" in e and "950.5s" in e for e in errors)
+
+    # /v1/stats non-200
+    bad_stats_probe = _healthy_probe()
+    bad_stats_probe["stats_status"] = 500
+    passed, _info, errors = smoke_mod.evaluate_probe_and_dlqs(
+        bad_stats_probe,
+        _mock_sqs_client(),
+        cloudwatch_client=_mock_cloudwatch_client(),
+    )
+    assert passed is False
+    assert any("/v1/stats" in e and "500" in e for e in errors)
+
+    # Oldest live queue message > 900s
+    passed, _info, errors = smoke_mod.evaluate_probe_and_dlqs(
+        _healthy_probe(),
+        _mock_sqs_client(),
+        cloudwatch_client=_mock_cloudwatch_client({"nse-article-fetch": [120.0, 901.0]}),
+    )
+    assert passed is False
+    assert any("nse-article-fetch" in e and "901.0s" in e for e in errors)
 
 
 def test_smoke_fails_on_unhealthy_container_dlq_healthz_or_search_auth() -> None:

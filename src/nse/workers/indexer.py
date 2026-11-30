@@ -31,6 +31,7 @@ from nse.db.partitions import (
     week_bounds,
 )
 from nse.local_stack import create_s3_client, create_sqs_client
+from nse.metrics import CloudWatchMetricsPublisher
 from nse.seeds import SeedConfig, load_seed_config
 from nse.staging.commit import (
     StagingState,
@@ -615,6 +616,7 @@ def index_sqs_once(
     backfill_queue_url: str | None = None,
     max_messages: int = DEFAULT_MAX_MESSAGES,
     wait_time_seconds: int = 0,
+    metrics: CloudWatchMetricsPublisher | None = None,
 ) -> IndexerBatchResult:
     """Receive one prioritized batch from index queues, project into Postgres, delete terminals."""
     if not 1 <= max_messages <= 10:
@@ -704,6 +706,13 @@ def index_sqs_once(
         if should_delete:
             sqs_client.delete_message(QueueUrl=active_queue_url, ReceiptHandle=receipt_handle)
 
+    if metrics is not None and applied_count > 0 and queue_name in ("live", "backfill"):
+        metrics.increment(
+            "articles_indexed",
+            applied_count,
+            dimensions={"ingest_path": queue_name},
+        )
+
     return IndexerBatchResult(
         queue_name=queue_name,
         received=len(raw_messages),
@@ -725,6 +734,7 @@ def run_indexer_loop(
     max_messages: int = DEFAULT_MAX_MESSAGES,
     wait_time_seconds: int | None = None,
     stop_event: threading.Event | None = None,
+    metrics_publisher: CloudWatchMetricsPublisher | None = None,
 ) -> int:
     """Run the SQS indexer continuously (or once with `once=True`)."""
     cfg = settings or get_settings()
@@ -759,7 +769,8 @@ def run_indexer_loop(
         signal.signal(signal.SIGTERM, _handle_shutdown)
         signal.signal(signal.SIGINT, _handle_shutdown)
 
-    with psycopg.connect(cfg.database_url) as conn:
+    metrics = metrics_publisher or CloudWatchMetricsPublisher.from_settings(cfg)
+    with metrics, psycopg.connect(cfg.database_url) as conn:
         ensure_upcoming_partitions(conn)
         while not shutdown.is_set():
             batch = index_sqs_once(
@@ -771,6 +782,7 @@ def run_indexer_loop(
                 backfill_queue_url=backfill_queue_url,
                 max_messages=max_messages,
                 wait_time_seconds=effective_wait,
+                metrics=metrics,
             )
             if batch.received > 0:
                 logger.info(

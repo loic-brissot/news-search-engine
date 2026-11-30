@@ -108,6 +108,19 @@ def test_ecr_alerting_and_budget_configurations() -> None:
     assert 'metric_name         = "StatusCheckFailed_System"' in alerting_tf
     assert ":ec2:recover" in alerting_tf
 
+    for alarm_name in (
+        "nse-ec2-auto-recovery",
+        "nse-dlq-not-empty",
+        "nse-ingestion-stopped",
+        "nse-lake-behind",
+        "nse-recon-divergence",
+        "nse-api-5xx-rate",
+    ):
+        assert f'alarm_name          = "{alarm_name}"' in alerting_tf
+    assert alerting_tf.count('resource "aws_cloudwatch_metric_alarm"') == 6
+    assert alerting_tf.count("aws_sns_topic.alerts.arn") >= 12
+    assert 'output "alarm_names"' in (INFRA_DEV_DIR / "outputs.tf").read_text(encoding="utf-8")
+
     assert 'resource "aws_budgets_budget" "weekly_ceiling"' in budget_tf
     for threshold in (50, 80, 100):
         assert f"threshold                  = {threshold}" in budget_tf

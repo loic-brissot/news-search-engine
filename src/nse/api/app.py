@@ -6,7 +6,8 @@ import argparse
 import logging
 import sys
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 import psycopg
@@ -25,6 +26,7 @@ from nse.api.search import (
 from nse.api.stats import StatsResponse, collect_stats
 from nse.config import Settings, get_settings
 from nse.embeddings.e5 import Embedder, get_embedder
+from nse.metrics import CloudWatchMetricsPublisher
 from nse.seeds import SeedConfig, load_seed_config
 
 logger = logging.getLogger("nse.api")
@@ -60,14 +62,25 @@ def create_app(
     seed_config: SeedConfig | None = None,
     embedder: Embedder | None = None,
     sqs_client: Any | None = None,
+    metrics_publisher: CloudWatchMetricsPublisher | None = None,
 ) -> FastAPI:
     """Construct the FastAPI application for `/healthz`, `/v1/search`, and `/v1/stats`."""
     cfg = settings or get_settings()
     resolved_seeds = seed_config or load_seed_config(cfg.seeds_dir)
+    metrics = metrics_publisher or CloudWatchMetricsPublisher.from_settings(cfg)
+
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        metrics.start()
+        try:
+            yield
+        finally:
+            metrics.stop()
 
     app = FastAPI(
         title="News Search Engine API",
         version=nse.__version__,
+        lifespan=_lifespan,
     )
 
     def _resolve_embedder() -> Embedder:
@@ -88,6 +101,9 @@ def create_app(
             status_code = response.status_code
             return response
         finally:
+            metrics.increment("api_requests")
+            if status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR:
+                metrics.increment("api_5xx_errors")
             duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
             # Privacy invariant (D15, §4.4): log ONLY `request.url.path`, never `request.url.query`,
             # raw query text `q`, or the `Authorization` header.

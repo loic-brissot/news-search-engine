@@ -144,6 +144,31 @@ run "secrets_ecr_alerting_and_budget" {
   }
 
   assert {
+    condition     = aws_cloudwatch_metric_alarm.dlq_not_empty.alarm_name == "nse-dlq-not-empty" && aws_cloudwatch_metric_alarm.dlq_not_empty.evaluation_periods == 5 && aws_cloudwatch_metric_alarm.dlq_not_empty.threshold == 0
+    error_message = "DLQ alarm must be nse-dlq-not-empty with 5x60s evaluation periods and threshold 0."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.ingestion_stopped.alarm_name == "nse-ingestion-stopped" && aws_cloudwatch_metric_alarm.ingestion_stopped.metric_name == "articles_indexed" && aws_cloudwatch_metric_alarm.ingestion_stopped.period == 1800 && aws_cloudwatch_metric_alarm.ingestion_stopped.treat_missing_data == "breaching"
+    error_message = "Ingestion stopped alarm must monitor articles_indexed over 1800s with breaching missing data."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.lake_behind.alarm_name == "nse-lake-behind" && aws_cloudwatch_metric_alarm.lake_behind.threshold == 1
+    error_message = "Lake behind alarm must be nse-lake-behind with threshold 1."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.recon_divergence.alarm_name == "nse-recon-divergence" && aws_cloudwatch_metric_alarm.recon_divergence.metric_name == "recon_divergence" && aws_cloudwatch_metric_alarm.recon_divergence.threshold == 1
+    error_message = "Recon divergence alarm must monitor recon_divergence >= 1."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.api_5xx_rate.alarm_name == "nse-api-5xx-rate" && aws_cloudwatch_metric_alarm.api_5xx_rate.threshold == 5
+    error_message = "API 5xx rate alarm must be nse-api-5xx-rate with threshold 5."
+  }
+
+  assert {
     condition     = aws_budgets_budget.weekly_ceiling.limit_amount == "80" && aws_budgets_budget.weekly_ceiling.time_unit == "MONTHLY"
     error_message = "Budget must enforce the $80/month ($20/week x 4) ceiling."
   }
