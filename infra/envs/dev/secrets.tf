@@ -41,6 +41,10 @@ resource "aws_ssm_parameter" "ui_basic_auth_password" {
   type        = "SecureString"
   value       = random_password.ui_password.result
 
+  lifecycle {
+    ignore_changes = [value]
+  }
+
   tags = {
     Name = "nse-ui-basic-auth-password"
   }

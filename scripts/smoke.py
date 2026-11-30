@@ -10,6 +10,9 @@ import shlex
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -48,6 +51,9 @@ DLQ_NAMES: tuple[str, ...] = (
 )
 FRESHNESS_SLO_SECONDS: float = 900.0
 QUEUE_AGE_SLO_SECONDS: float = 900.0
+CLOUDFRONT_COMMENT = "news-search-engine public HTTPS entrypoint"
+UI_USERNAME_PARAM = "/nse/ui_basic_auth_username"
+UI_PASSWORD_PARAM = "/nse/ui_basic_auth_password"
 
 
 @dataclass(frozen=True, slots=True)
@@ -552,6 +558,7 @@ print(json.dumps({
     "ui_status": ui_status,
     "ui_has_form": ui_has_form,
     "ui_error": ui_error,
+    "smoke_api_key": api_key,
 }))
 """.strip()
 
@@ -707,15 +714,277 @@ def evaluate_probe_and_dlqs(
     return (len(errors) == 0), info, errors
 
 
+def resolve_public_base_url(
+    session: boto3.Session,
+    *,
+    env_dir: Path = DEFAULT_ENV_DIR,
+) -> str | None:
+    """Resolve CloudFront `public_base_url` from Terraform outputs or CloudFront API."""
+    proc = subprocess.run(
+        ["terraform", f"-chdir={env_dir}", "output", "-raw", "public_base_url"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    candidate = proc.stdout.strip()
+    if proc.returncode == 0 and candidate.startswith("https://") and ".cloudfront.net" in candidate:
+        return candidate
+
+    cloudfront = session.client("cloudfront", region_name=AWS_REGION)
+    paginator = cloudfront.get_paginator("list_distributions")
+    for page in paginator.paginate():
+        dist_list: dict[str, Any] = page.get("DistributionList") or {}
+        for item in dist_list.get("Items") or []:
+            if item.get("Comment") == CLOUDFRONT_COMMENT and item.get("Enabled"):
+                domain = str(item.get("DomainName") or "").strip()
+                if domain:
+                    return f"https://{domain}"
+    return None
+
+
+def resolve_node_public_host(
+    session: boto3.Session,
+    *,
+    instance_id: str,
+    env_dir: Path = DEFAULT_ENV_DIR,
+) -> str | None:
+    """Resolve the EC2 node's public IP/DNS from Terraform outputs or EC2 API."""
+    proc = subprocess.run(
+        ["terraform", f"-chdir={env_dir}", "output", "-raw", "node_public_ip"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    candidate = proc.stdout.strip()
+    if proc.returncode == 0 and candidate and not candidate.startswith(("╷", "No outputs")):
+        return candidate
+
+    ec2 = session.client("ec2", region_name=AWS_REGION)
+    resp: dict[str, Any] = ec2.describe_instances(InstanceIds=[instance_id])
+    for reservation in resp.get("Reservations", []):
+        for inst in reservation.get("Instances", []):
+            dns = str(inst.get("PublicDnsName") or "").strip()
+            ip = str(inst.get("PublicIpAddress") or "").strip()
+            if dns or ip:
+                return dns or ip
+    return None
+
+
+def fetch_ui_credentials(ssm_client: Any) -> tuple[str, str]:
+    """Fetch decrypted UI Basic-auth username and password from SSM Parameter Store."""
+    username_resp = ssm_client.get_parameter(Name=UI_USERNAME_PARAM, WithDecryption=True)
+    password_resp = ssm_client.get_parameter(Name=UI_PASSWORD_PARAM, WithDecryption=True)
+    return str(username_resp["Parameter"]["Value"]), str(password_resp["Parameter"]["Value"])
+
+
+def probe_public_endpoint(
+    public_base_url: str,
+    *,
+    api_key: str,
+    ui_username: str,
+    ui_password: str,
+    direct_origin_host: str | None = None,
+    http_opener: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """Probe the public CloudFront HTTPS endpoint and verify direct origin is blocked."""
+    opener = http_opener or urllib.request.urlopen
+    base = public_base_url.rstrip("/")
+
+    def _request(
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        timeout: float = 10.0,
+    ) -> tuple[int, str, str | None]:
+        req = urllib.request.Request(url, headers=headers or {})
+        try:
+            with opener(req, timeout=timeout) as resp:
+                body = resp.read().decode("utf-8", errors="replace")
+                return int(resp.status), body, None
+        except urllib.error.HTTPError as exc:
+            return int(exc.code), "", str(exc)
+        except Exception as exc:
+            return 0, "", str(exc)
+
+    hz_status, hz_body, hz_err = _request(f"{base}/healthz")
+    hz_payload: dict[str, Any] | None = None
+    if hz_body:
+        try:
+            loaded_hz = json.loads(hz_body)
+            if isinstance(loaded_hz, dict):
+                hz_payload = loaded_hz
+        except json.JSONDecodeError as exc:
+            hz_err = f"Invalid JSON from /healthz: {exc}"
+
+    search_unauth_status, _su_body, search_unauth_err = _request(f"{base}/v1/search?q=news")
+
+    search_status = 0
+    search_payload: dict[str, Any] | None = None
+    search_err: str | None = None
+    if api_key:
+        search_status, search_body, search_err = _request(
+            f"{base}/v1/search?q=news",
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+        if search_body:
+            try:
+                loaded_search = json.loads(search_body)
+                if isinstance(loaded_search, dict):
+                    search_payload = loaded_search
+            except json.JSONDecodeError as exc:
+                search_err = f"Invalid JSON from /v1/search: {exc}"
+    else:
+        search_err = "Missing smoke API key for public /v1/search check."
+
+    ui_unauth_status, _uu_body, ui_unauth_err = _request(f"{base}/")
+
+    ui_status = 0
+    ui_has_form = False
+    ui_err: str | None = None
+    if ui_username and ui_password:
+        token = base64.b64encode(f"{ui_username}:{ui_password}".encode()).decode("ascii")
+        ui_status, ui_body, ui_err = _request(
+            f"{base}/",
+            headers={"Authorization": f"Basic {token}"},
+        )
+        if ui_status == 200:
+            ui_has_form = ('name="q"' in ui_body) and ("News Search Engine" in ui_body)
+    else:
+        ui_err = "Missing UI Basic-auth credentials in SSM."
+
+    direct_checked = False
+    direct_blocked = False
+    direct_status: int | None = None
+    direct_detail: str | None = None
+    if direct_origin_host:
+        direct_checked = True
+        origin_req = urllib.request.Request(f"http://{direct_origin_host}:8000/healthz")
+        try:
+            with opener(origin_req, timeout=3.0) as resp:
+                direct_status = int(resp.status)
+                direct_blocked = False
+        except urllib.error.HTTPError as exc:
+            direct_status = int(exc.code)
+            direct_blocked = direct_status == 403
+            direct_detail = f"HTTP {direct_status}"
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            direct_blocked = True
+            direct_detail = str(exc)
+
+    return {
+        "public_base_url": base,
+        "healthz_status": hz_status,
+        "healthz_payload": hz_payload,
+        "healthz_error": hz_err,
+        "search_unauth_status": search_unauth_status,
+        "search_unauth_error": search_unauth_err,
+        "search_status": search_status,
+        "search_payload": search_payload,
+        "search_error": search_err,
+        "ui_unauth_status": ui_unauth_status,
+        "ui_unauth_error": ui_unauth_err,
+        "ui_status": ui_status,
+        "ui_has_form": ui_has_form,
+        "ui_error": ui_err,
+        "direct_origin_host": direct_origin_host,
+        "direct_origin_checked": direct_checked,
+        "direct_origin_blocked": direct_blocked,
+        "direct_origin_status": direct_status,
+        "direct_origin_detail": direct_detail,
+    }
+
+
+def evaluate_public_probe(
+    public_probe: dict[str, Any],
+    *,
+    expected_version: str | None = None,
+    require_results: bool = False,
+) -> tuple[list[str], list[str]]:
+    """Evaluate public CloudFront HTTPS and direct-origin blocking probe results."""
+    info: list[str] = []
+    errors: list[str] = []
+    base = str(public_probe.get("public_base_url") or "")
+
+    hz_status = int(public_probe.get("healthz_status") or 0)
+    hz_payload = public_probe.get("healthz_payload")
+    hz_errors = evaluate_healthz_response(hz_status, hz_payload, expected_version=expected_version)
+    if public_probe.get("healthz_error") and hz_errors:
+        hz_errors.append(f"CloudFront /healthz detail: {public_probe['healthz_error']}")
+    errors.extend(f"CloudFront {e}" for e in hz_errors)
+    if not hz_errors and isinstance(hz_payload, dict):
+        info.append(
+            f"[OK] CloudFront {base}/healthz HTTP 200 status={hz_payload.get('status')} "
+            f"version={hz_payload.get('version')}"
+        )
+
+    search_unauth_status = int(public_probe.get("search_unauth_status") or 0)
+    if search_unauth_status != 401:
+        detail = public_probe.get("search_unauth_error")
+        msg = (
+            f"CloudFront /v1/search without Bearer returned HTTP {search_unauth_status}, "
+            "expected 401."
+        )
+        if detail:
+            msg = f"{msg} ({detail})"
+        errors.append(msg)
+    else:
+        info.append(f"[OK] CloudFront {base}/v1/search without Bearer HTTP 401")
+
+    search_status = int(public_probe.get("search_status") or 0)
+    search_payload = public_probe.get("search_payload")
+    hits, search_errors = evaluate_search_response(
+        search_status,
+        search_payload,
+        require_results=require_results,
+    )
+    if public_probe.get("search_error") and search_errors:
+        search_errors.append(f"CloudFront /v1/search detail: {public_probe['search_error']}")
+    errors.extend(f"CloudFront {e}" for e in search_errors)
+    if not search_errors:
+        info.append(f"[OK] CloudFront {base}/v1/search?q=news (Bearer) HTTP 200 hits={hits}")
+
+    ui_unauth_status = int(public_probe.get("ui_unauth_status") or 0)
+    ui_status = int(public_probe.get("ui_status") or 0)
+    ui_has_form = bool(public_probe.get("ui_has_form"))
+    ui_errors = evaluate_ui_response(ui_unauth_status, ui_status, ui_has_form)
+    if public_probe.get("ui_error") and ui_errors:
+        ui_errors.append(f"CloudFront UI / detail: {public_probe['ui_error']}")
+    errors.extend(f"CloudFront {e}" for e in ui_errors)
+    if not ui_errors:
+        info.append(
+            f"[OK] CloudFront {base}/ UI behind Basic auth HTTP 401 (unauth) -> HTTP 200 (auth)"
+        )
+
+    if public_probe.get("direct_origin_checked"):
+        host = str(public_probe.get("direct_origin_host") or "")
+        if public_probe.get("direct_origin_blocked"):
+            detail = public_probe.get("direct_origin_detail") or "blocked"
+            info.append(
+                f"[OK] Direct origin http://{host}:8000/healthz without X-Origin-Verify "
+                f"rejected ({detail})"
+            )
+        else:
+            status = public_probe.get("direct_origin_status")
+            errors.append(
+                f"Direct origin http://{host}:8000/healthz without X-Origin-Verify "
+                f"unexpectedly returned HTTP {status}."
+            )
+
+    return info, errors
+
+
 def run_smoke(
     *,
     instance_id: str | None = None,
     expected_version: str | None = None,
     require_results: bool = False,
+    public_url: str | None = None,
     env_dir: Path = DEFAULT_ENV_DIR,
     session: boto3.Session | None = None,
 ) -> int:
-    """Authenticate and run post-deploy smoke checks against EC2 node and SQS DLQs."""
+    """Authenticate and run post-deploy smoke checks against EC2 node, CloudFront, and SQS DLQs."""
     auth_proc = subprocess.run(["bash", str(SCRIPTS_DIR / "check_aws_auth.sh")], cwd=REPO_ROOT)
     if auth_proc.returncode != 0:
         return auth_proc.returncode
@@ -739,6 +1008,39 @@ def run_smoke(
         expected_version=expected_version,
         require_results=require_results,
     )
+
+    try:
+        resolved_public_url = public_url or resolve_public_base_url(active_session, env_dir=env_dir)
+        if resolved_public_url:
+            ui_user, ui_pass = fetch_ui_credentials(ssm_client)
+            direct_host = resolve_node_public_host(
+                active_session,
+                instance_id=target_id,
+                env_dir=env_dir,
+            )
+            pub_probe = probe_public_endpoint(
+                resolved_public_url,
+                api_key=str(probe.get("smoke_api_key") or ""),
+                ui_username=ui_user,
+                ui_password=ui_pass,
+                direct_origin_host=direct_host,
+            )
+            pub_info, pub_errors = evaluate_public_probe(
+                pub_probe,
+                expected_version=expected_version,
+                require_results=require_results,
+            )
+            info_lines.extend(pub_info)
+            errors.extend(pub_errors)
+            passed = passed and (len(pub_errors) == 0)
+        else:
+            info_lines.append(
+                "[SKIP] CloudFront public_base_url not resolved; skipping public HTTPS checks."
+            )
+    except (RuntimeError, ClientError, BotoCoreError, KeyError) as exc:
+        passed = False
+        errors.append(f"Public CloudFront smoke check failed: {exc}")
+
     for line in info_lines:
         print(line)
     for err in errors:
@@ -767,6 +1069,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Fail if /v1/search?q=news returns fewer than 1 result.",
     )
     parser.add_argument(
+        "--public-url",
+        default=None,
+        help="Optional CloudFront public HTTPS base URL override.",
+    )
+    parser.add_argument(
         "--env-dir",
         type=Path,
         default=DEFAULT_ENV_DIR,
@@ -777,6 +1084,7 @@ def main(argv: list[str] | None = None) -> int:
         instance_id=args.instance_id,
         expected_version=args.expected_version,
         require_results=args.require_results,
+        public_url=args.public_url,
         env_dir=args.env_dir,
     )
 

@@ -43,6 +43,7 @@ cost_mod = _load_script("cost")
 tf_destroy_mod = _load_script("tf_destroy")
 tunnel_mod = _load_script("tunnel")
 ui_creds_mod = _load_script("ui_credentials")
+rotate_ui_creds_mod = _load_script("rotate_ui_credentials")
 admin_remote_mod = _load_script("admin_remote")
 backfill_remote_mod = _load_script("backfill_remote")
 
@@ -850,3 +851,173 @@ def test_cli_configures_logging_when_unconfigured(monkeypatch: pytest.MonkeyPatc
         for h in original_handlers:
             root_logger.addHandler(h)
         root_logger.setLevel(original_level)
+
+
+# ---------------------------------------------------------------------------
+# scripts/rotate_ui_credentials.py & public CloudFront smoke checks (TASK-51)
+# ---------------------------------------------------------------------------
+
+
+def test_rotate_ui_credentials_updates_ssm_and_restarts_api_without_echoing(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pw = rotate_ui_creds_mod.generate_ui_password(32)
+    assert len(pw) == 32
+    assert all(ch.isalnum() for ch in pw)
+
+    with pytest.raises(ValueError, match="at least 16"):
+        rotate_ui_creds_mod.generate_ui_password(8)
+
+    cmds = rotate_ui_creds_mod.build_remote_rotate_commands()
+    script = "\n".join(cmds)
+    assert "set +x" in script
+    assert "/nse/ui_basic_auth_password" in script
+    assert "NSE_UI_BASIC_AUTH_PASSWORD=" in script
+    assert "os.chmod(tmp_path, 0o600)" in script
+    assert "unset NEW_UI_PASS" in script
+    assert "docker compose -f /opt/nse/compose.yaml --env-file /opt/nse/.env up -d api" in script
+
+    monkeypatch.setattr(
+        rotate_ui_creds_mod.subprocess,
+        "run",
+        lambda *_args, **_kw: subprocess.CompletedProcess(args=[], returncode=0),
+    )
+    monkeypatch.setattr(rotate_ui_creds_mod, "ensure_aws_profile", lambda: "news-search-engine-mfa")
+    monkeypatch.setattr(
+        rotate_ui_creds_mod,
+        "generate_ui_password",
+        lambda length=32: "RotatedSecretPass1234567890ABCDEF",
+    )
+    monkeypatch.setattr(
+        rotate_ui_creds_mod,
+        "resolve_node_instance_id",
+        lambda *_args, **_kw: "i-0rotated123",
+    )
+
+    mock_ssm = MagicMock()
+    mock_ssm.send_command.return_value = {"Command": {"CommandId": "cmd-rot-1"}}
+    mock_ssm.get_command_invocation.return_value = {
+        "Status": "Success",
+        "StandardOutputContent": "",
+        "StandardErrorContent": "",
+        "ResponseCode": 0,
+    }
+    mock_session = MagicMock()
+    mock_session.client.return_value = mock_ssm
+
+    rc = rotate_ui_creds_mod.run_rotate_ui_credentials(session=mock_session)
+    assert rc == 0
+
+    mock_ssm.put_parameter.assert_called_once_with(
+        Name="/nse/ui_basic_auth_password",
+        Value="RotatedSecretPass1234567890ABCDEF",
+        Type="SecureString",
+        Overwrite=True,
+    )
+    mock_ssm.send_command.assert_called_once()
+    captured = capsys.readouterr()
+    assert "RotatedSecretPass1234567890ABCDEF" not in captured.out
+    assert "RotatedSecretPass1234567890ABCDEF" not in captured.err
+    assert "Rotated /nse/ui_basic_auth_password in SSM" in captured.out
+
+
+def test_smoke_public_endpoint_probe_and_evaluation() -> None:
+    import urllib.error
+    import urllib.request
+    from email.message import Message
+
+    class _FakeResp:
+        def __init__(self, status: int, body: str) -> None:
+            self.status = status
+            self._body = body.encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._body
+
+        def __enter__(self) -> _FakeResp:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+    def _http_err(url: str, code: int) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError(url, code, f"HTTP {code}", Message(), None)
+
+    def fake_opener(req: urllib.request.Request, timeout: float = 10.0) -> _FakeResp:
+        url = req.full_url
+        auth = req.headers.get("Authorization", "")
+        if url == "https://d123.cloudfront.net/healthz":
+            return _FakeResp(200, json.dumps({"status": "ok", "version": "1.0.0"}))
+        if url == "https://d123.cloudfront.net/v1/search?q=news":
+            if auth == "Bearer nse_smoke_token":
+                return _FakeResp(200, json.dumps({"results": [{"id": "a1"}]}))
+            raise _http_err(url, 401)
+        if url == "https://d123.cloudfront.net/":
+            if auth.startswith("Basic "):
+                return _FakeResp(
+                    200,
+                    '<html><title>News Search Engine</title><input name="q"></html>',
+                )
+            raise _http_err(url, 401)
+        if url == "http://198.51.100.10:8000/healthz":
+            raise TimeoutError("timed out")
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    probe = smoke_mod.probe_public_endpoint(
+        "https://d123.cloudfront.net",
+        api_key="nse_smoke_token",
+        ui_username="nse",
+        ui_password="ui-password",
+        direct_origin_host="198.51.100.10",
+        http_opener=fake_opener,
+    )
+    info, errors = smoke_mod.evaluate_public_probe(
+        probe,
+        expected_version="1.0.0",
+        require_results=True,
+    )
+    assert errors == []
+    assert len(info) == 5
+    assert any("CloudFront https://d123.cloudfront.net/healthz HTTP 200" in line for line in info)
+    assert any("without Bearer HTTP 401" in line for line in info)
+    assert any("(Bearer) HTTP 200 hits=1" in line for line in info)
+    assert any("UI behind Basic auth HTTP 401 (unauth) -> HTTP 200 (auth)" in line for line in info)
+    assert any("Direct origin http://198.51.100.10:8000/healthz" in line for line in info)
+
+    # Direct origin returning 403 is also considered blocked/rejected
+    def fake_opener_403(req: urllib.request.Request, timeout: float = 10.0) -> _FakeResp:
+        if req.full_url == "http://198.51.100.10:8000/healthz":
+            raise _http_err(req.full_url, 403)
+        return fake_opener(req, timeout=timeout)
+
+    probe_403 = smoke_mod.probe_public_endpoint(
+        "https://d123.cloudfront.net",
+        api_key="nse_smoke_token",
+        ui_username="nse",
+        ui_password="ui-password",
+        direct_origin_host="198.51.100.10",
+        http_opener=fake_opener_403,
+    )
+    _info_403, errors_403 = smoke_mod.evaluate_public_probe(probe_403)
+    assert errors_403 == []
+
+    # Direct origin returning 200 or /v1/search unauth returning 200 must fail
+    def fake_opener_insecure(req: urllib.request.Request, timeout: float = 10.0) -> _FakeResp:
+        if req.full_url == "http://198.51.100.10:8000/healthz":
+            return _FakeResp(200, '{"status":"ok"}')
+        if req.full_url == "https://d123.cloudfront.net/v1/search?q=news":
+            return _FakeResp(200, '{"results":[]}')
+        return fake_opener(req, timeout=timeout)
+
+    probe_bad = smoke_mod.probe_public_endpoint(
+        "https://d123.cloudfront.net",
+        api_key="nse_smoke_token",
+        ui_username="nse",
+        ui_password="ui-password",
+        direct_origin_host="198.51.100.10",
+        http_opener=fake_opener_insecure,
+    )
+    _info_bad, errors_bad = smoke_mod.evaluate_public_probe(probe_bad)
+    assert any("without Bearer returned HTTP 200" in e for e in errors_bad)
+    assert any("unexpectedly returned HTTP 200" in e for e in errors_bad)

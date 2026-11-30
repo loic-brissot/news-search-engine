@@ -102,6 +102,7 @@ def test_secrets_tf_and_outputs_do_not_expose_secret_values() -> None:
     assert "aws_ssm_parameter.ui_basic_auth_username.name" in outputs_tf
     assert "aws_ssm_parameter.ui_basic_auth_password.name" in outputs_tf
     assert "aws_ssm_parameter.origin_verify_secret.name" in outputs_tf
+    assert "ignore_changes = [value]" in secrets_tf
     assert 'output "cloudfront_domain_name"' in outputs_tf
     assert 'output "public_base_url"' in outputs_tf
 
