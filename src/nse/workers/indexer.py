@@ -23,6 +23,7 @@ from nse.contracts.snapshots import (
     StagedArticleDelete,
     StagedArticleUpsert,
 )
+from nse.db.blocklist import is_blocked
 from nse.db.partitions import (
     ensure_upcoming_partitions,
     ensure_week_partition,
@@ -44,6 +45,7 @@ type IndexStatus = Literal[
     "applied",
     "deleted",
     "skipped_stale",
+    "skipped_blocked",
     "staging_not_ready",
     "abandoned",
 ]
@@ -52,7 +54,7 @@ DEFAULT_MAX_MESSAGES = 10
 DEFAULT_WAIT_TIME_SECONDS = 20
 
 _TERMINAL_STATUSES: frozenset[IndexStatus] = frozenset(
-    {"applied", "deleted", "skipped_stale", "abandoned"}
+    {"applied", "deleted", "skipped_stale", "skipped_blocked", "abandoned"}
 )
 
 
@@ -108,6 +110,7 @@ class IndexerBatchResult:
     applied: int = 0
     deleted: int = 0
     skipped_stale: int = 0
+    skipped_blocked: int = 0
     staging_not_ready: int = 0
     abandoned: int = 0
     failed: int = 0
@@ -373,6 +376,26 @@ class ArticleIndexer:
         ts_config: str | None = None
         embedding_literal: str | None = None
         if isinstance(snapshot, StagedArticleUpsert):
+            hosts = [snapshot.url_host] if snapshot.url_host else None
+            if is_blocked(conn, snapshot.raw_url, publisher_hosts=hosts) or (
+                snapshot.canonical_url is not None
+                and is_blocked(conn, snapshot.canonical_url, publisher_hosts=hosts)
+            ):
+                with conn.transaction(), conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO ops.indexed_log (staging_key, article_id, version, decision)
+                        VALUES (%s, %s, %s, 'skipped_stale')
+                        ON CONFLICT (staging_key) DO NOTHING;
+                        """,
+                        (staging_key, snapshot.article_id, snapshot.version),
+                    )
+                return IndexResult(
+                    status="skipped_blocked",
+                    staging_key=staging_key,
+                    article_id=snapshot.article_id,
+                    version=snapshot.version,
+                )
             ts_config = self.seed_config.get_language_config(snapshot.lang).ts_config
             embedding_literal = format_halfvec_literal(snapshot.embedding)
 
@@ -612,6 +635,7 @@ def index_sqs_once(
     applied_count = 0
     deleted_count = 0
     skipped_stale_count = 0
+    skipped_blocked_count = 0
     staging_not_ready_count = 0
     abandoned_count = 0
     failed_count = 0
@@ -661,6 +685,8 @@ def index_sqs_once(
                 deleted_count += 1
             elif result.status == "skipped_stale":
                 skipped_stale_count += 1
+            elif result.status == "skipped_blocked":
+                skipped_blocked_count += 1
             elif result.status == "abandoned":
                 abandoned_count += 1
             elif result.status == "staging_not_ready":
@@ -684,6 +710,7 @@ def index_sqs_once(
         applied=applied_count,
         deleted=deleted_count,
         skipped_stale=skipped_stale_count,
+        skipped_blocked=skipped_blocked_count,
         staging_not_ready=staging_not_ready_count,
         abandoned=abandoned_count,
         failed=failed_count,

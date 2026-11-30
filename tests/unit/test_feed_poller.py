@@ -306,6 +306,9 @@ class _InMemoryFeedCursor:
             assert params is not None and isinstance(params, tuple)
             self._result_one = (params[2],)
             self._result_all = [self._result_one]
+        elif "FROM CTL.BLOCKLIST" in normalized:
+            self._result_one = None
+            self._result_all = []
         else:
             raise AssertionError(f"Unexpected SQL in fake DB: {query}")
 

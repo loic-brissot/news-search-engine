@@ -15,7 +15,9 @@ from nse.admin.dlq import DLQ_QUEUE_CHOICES, run_dlq_redrive
 from nse.admin.lake import run_lake_replay
 from nse.admin.quarantine import run_quarantine_replay
 from nse.admin.rebuild import run_rebuild_serve, run_restore_ctl
+from nse.admin.takedown import run_takedown
 from nse.config import get_settings
+from nse.db.blocklist import BlocklistKind
 from nse.lake.committer import LakeGapError
 
 
@@ -351,6 +353,39 @@ def _handle_restore_ctl(args: argparse.Namespace) -> int:
     return 0
 
 
+def _handle_takedown(args: argparse.Namespace) -> int:
+    database_url: str | None = getattr(args, "database_url", None)
+    kind: BlocklistKind
+    if args.url is not None:
+        kind = "url"
+        target = str(args.url)
+    else:
+        kind = "host"
+        target = str(args.host)
+
+    result = run_takedown(
+        kind=kind,
+        target=target,
+        reason=args.reason,
+        dry_run=args.dry_run,
+        database_url=database_url,
+    )
+    if args.as_json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        mode = "DRY RUN " if result.dry_run else ""
+        print(
+            f"{mode}Takedown ({result.kind}={result.normalized_value}): "
+            f"matched={len(result.matched_article_ids)} "
+            f"tombstones={len(result.tombstones_staged)} "
+            f"bronze_deleted={len(result.bronze_keys_deleted)} "
+            f"quarantine_deleted={len(result.quarantine_keys_deleted)} "
+            f"staging_deleted={len(result.staging_keys_deleted)} "
+            f"tombstones_kept={len(result.staging_tombstones_kept)}"
+        )
+    return 0
+
+
 def _register_quarantine_commands(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     db_parent: argparse.ArgumentParser,
@@ -570,6 +605,45 @@ def _register_restore_commands(
     ctl_parser.set_defaults(handler=_handle_restore_ctl)
 
 
+def _register_takedown_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+    db_parent: argparse.ArgumentParser,
+) -> None:
+    takedown_parser = subparsers.add_parser(
+        "takedown",
+        parents=[db_parent],
+        help="Take down a URL or host across ctl.blocklist, serve, Iceberg, and S3.",
+    )
+    target_group = takedown_parser.add_mutually_exclusive_group(required=True)
+    target_group.add_argument(
+        "--url",
+        default=None,
+        help="Target article URL to take down.",
+    )
+    target_group.add_argument(
+        "--host",
+        default=None,
+        help="Target hostname to take down.",
+    )
+    takedown_parser.add_argument(
+        "--reason",
+        default="takedown",
+        help="Audit reason stored in ctl.blocklist and tombstone snapshots (default: takedown).",
+    )
+    takedown_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Report matched article_ids and S3 keys without mutating Postgres or S3.",
+    )
+    takedown_parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="Emit machine-readable JSON output.",
+    )
+    takedown_parser.set_defaults(handler=_handle_takedown)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the extensible `nse-admin` CLI argument parser."""
     db_parent = argparse.ArgumentParser(add_help=False)
@@ -595,6 +669,7 @@ def build_parser() -> argparse.ArgumentParser:
     _register_lake_commands(subparsers, db_parent)
     _register_rebuild_commands(subparsers, db_parent)
     _register_restore_commands(subparsers, db_parent)
+    _register_takedown_commands(subparsers, db_parent)
     return parser
 
 

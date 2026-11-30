@@ -32,6 +32,12 @@ from nse.admin.quarantine import (
     resolve_target_queue_url,
     run_quarantine_replay,
 )
+from nse.admin.takedown import (
+    S3TakedownClient,
+    TakedownResult,
+    execute_takedown,
+    run_takedown,
+)
 
 __all__ = [
     "API_KEY_DISPLAY_PREFIX_LEN",
@@ -44,9 +50,12 @@ __all__ = [
     "DlqRedriveResult",
     "DlqTargetQueue",
     "QuarantineReplayResult",
+    "S3TakedownClient",
+    "TakedownResult",
     "build_parser",
     "constant_time_hash_equals",
     "create_api_key",
+    "execute_takedown",
     "extract_key_prefix",
     "generate_api_key",
     "hash_api_key",
@@ -60,5 +69,6 @@ __all__ = [
     "revoke_api_key",
     "run_dlq_redrive",
     "run_quarantine_replay",
+    "run_takedown",
     "verify_api_key",
 ]

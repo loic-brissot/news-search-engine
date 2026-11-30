@@ -29,17 +29,17 @@ GDPR and publisher requests need a takedown path (D4, section 4.4). The URL or h
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `nse-admin takedown --url U` and `--host H` add the entry to `ctl.blocklist` and stage tombstones
-- [ ] #2 Integration test: an article taken down by host disappears from Postgres, Iceberg, bronze, staging and quarantine
-- [ ] #3 Integration test: replaying the bronze object of a taken-down article is filtered as `blocked`
-- [ ] #4 Every writer (feed-poller, article-fetcher, processor, backfill) checks the blocklist
-- [ ] #5 The takedown procedure is documented in `docs/runbooks/`
+- [x] #1 `nse-admin takedown --url U` and `--host H` add the entry to `ctl.blocklist` and stage tombstones
+- [x] #2 Integration test: an article taken down by host disappears from Postgres, Iceberg, bronze, staging and quarantine
+- [x] #3 Integration test: replaying the bronze object of a taken-down article is filtered as `blocked`
+- [x] #4 Every writer (feed-poller, article-fetcher, processor, backfill) checks the blocklist
+- [x] #5 The takedown procedure is documented in `docs/runbooks/`
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
-- [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
+- [x] #1 `make check` passes (lint + unit + contract tests)
+- [x] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
 - [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

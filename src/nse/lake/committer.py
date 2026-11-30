@@ -18,6 +18,7 @@ from typing import Any, Final, Protocol
 
 import psycopg
 import pyarrow as pa
+from botocore.exceptions import ClientError
 from pyiceberg.catalog import Catalog
 from pyiceberg.expressions import And, BooleanExpression, EqualTo, In
 from pyiceberg.io.pyarrow import schema_to_pyarrow
@@ -33,6 +34,7 @@ from nse.contracts.snapshots import (
     StagedSnapshot,
 )
 from nse.contracts.tables import RejectionOutcome, SilverRejection
+from nse.db.blocklist import is_blocked
 from nse.lake.catalog import load_iceberg_catalog
 from nse.lake.maintenance import is_daily_maintenance_due, run_daily_maintenance
 from nse.lake.tables import (
@@ -504,6 +506,25 @@ class LakeCommitter:
             return target_hour
         return max(current_watermark, target_hour)
 
+    def _is_article_taken_down(
+        self,
+        conn: psycopg.Connection[Any],
+        article_id: str,
+    ) -> bool:
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute(
+                "SELECT raw_url FROM ctl.article_registry WHERE article_id = %s;",
+                (article_id,),
+            )
+            row = cur.fetchone()
+            raw_url = str(row[0]) if row is not None and row[0] is not None else None
+        if raw_url is None:
+            return False
+        try:
+            return is_blocked(conn, raw_url)
+        except InvalidUrlError:
+            return False
+
     def _commit_url_aliases(
         self,
         table: Table,
@@ -640,22 +661,54 @@ class LakeCommitter:
         table: Table,
         *,
         rejection_rows: Sequence[dict[str, Any]],
+        deleted_article_ids: Sequence[str] = (),
         effective_watermark: datetime,
     ) -> int:
-        candidate_ids = [str(row["rejection_id"]) for row in rejection_rows]
+        deleted_id_set = frozenset(deleted_article_ids)
+        filtered_rows = [
+            row
+            for row in rejection_rows
+            if row.get("article_id") is None or str(row["article_id"]) not in deleted_id_set
+        ]
+        candidate_ids = [str(row["rejection_id"]) for row in filtered_rows]
         existing_ids = _existing_rejection_ids(table, candidate_ids)
-        new_rows = [row for row in rejection_rows if str(row["rejection_id"]) not in existing_ids]
+        new_rows = [row for row in filtered_rows if str(row["rejection_id"]) not in existing_ids]
+        has_deletes = _has_matching_article_ids(table, deleted_article_ids)
         snap_props = {WATERMARK_PROPERTY: format_watermark(effective_watermark)}
 
         with table.transaction() as tx:
-            tx.append(
-                _arrow_table_from_rows(table, new_rows),
-                snapshot_properties=snap_props,
-            )
+            if has_deletes:
+                for chunk in _chunked(deleted_article_ids):
+                    tx.delete(
+                        _in_expr("article_id", chunk),
+                        snapshot_properties=snap_props,
+                    )
+            if new_rows or not has_deletes:
+                tx.append(
+                    _arrow_table_from_rows(table, new_rows),
+                    snapshot_properties=snap_props,
+                )
 
         if get_table_watermark(table) != effective_watermark:
             record_watermark_snapshot(table, effective_watermark)
         return len(new_rows)
+
+    def _delete_from_fetch_log(
+        self,
+        table: Table,
+        *,
+        deleted_article_ids: Sequence[str],
+        effective_watermark: datetime,
+    ) -> None:
+        if not _has_matching_article_ids(table, deleted_article_ids):
+            return
+        snap_props = {WATERMARK_PROPERTY: format_watermark(effective_watermark)}
+        with table.transaction() as tx:
+            for chunk in _chunked(deleted_article_ids):
+                tx.delete(
+                    _in_expr("article_id", chunk),
+                    snapshot_properties=snap_props,
+                )
 
     def commit_hour(
         self,
@@ -797,13 +850,24 @@ class LakeCommitter:
 
         upserts: list[StagedArticleUpsert] = []
         deletes: list[StagedArticleDelete] = []
+        takedown_deleted_ids: set[str] = set()
         if tables_to_commit:
             for staging_key, article_id, version in winning_rows:
-                snapshot: StagedSnapshot = read_staged_snapshot(
-                    s3_client,
-                    self.staging_bucket,
-                    staging_key,
-                )
+                try:
+                    snapshot: StagedSnapshot = read_staged_snapshot(
+                        s3_client,
+                        self.staging_bucket,
+                        staging_key,
+                    )
+                except (ClientError, KeyError) as exc:
+                    if isinstance(exc, ClientError):
+                        code = str(exc.response.get("Error", {}).get("Code", ""))
+                        if code not in {"NoSuchKey", "404", "NotFound"}:
+                            raise
+                    if self._is_article_taken_down(conn, article_id):
+                        takedown_deleted_ids.add(article_id)
+                        continue
+                    raise
                 if snapshot.article_id != article_id or snapshot.version != version:
                     raise ValueError(
                         f"Snapshot identity mismatch for {staging_key!r}: "
@@ -815,7 +879,7 @@ class LakeCommitter:
                 else:
                     deletes.append(snapshot)
 
-        deleted_article_ids = sorted({snap.article_id for snap in deletes})
+        deleted_article_ids = sorted({snap.article_id for snap in deletes} | takedown_deleted_ids)
 
         # 6. Commit tables in exact D10 order: url_aliases -> article_bodies -> articles.
         aliases_appended = 0
@@ -889,13 +953,28 @@ class LakeCommitter:
             pa.default_memory_pool().release_unused()
 
         rejections_appended = 0
-        if commit_rejections:
+        if commit_rejections or (
+            deleted_article_ids
+            and _has_matching_article_ids(tables["rejections"], deleted_article_ids)
+        ):
             effective_rej_wm = self._effective_watermark(rejections_wm, target_hour)
             rejections_appended = self._commit_rejections(
                 tables["rejections"],
-                rejection_rows=rejection_rows,
+                rejection_rows=rejection_rows if commit_rejections else (),
+                deleted_article_ids=deleted_article_ids,
                 effective_watermark=effective_rej_wm,
             )
+
+        if deleted_article_ids and "fetch_log" in tables:
+            fetch_log_wm = get_table_watermark(tables["fetch_log"])
+            effective_fetch_wm = self._effective_watermark(fetch_log_wm, target_hour)
+            self._delete_from_fetch_log(
+                tables["fetch_log"],
+                deleted_article_ids=deleted_article_ids,
+                effective_watermark=effective_fetch_wm,
+            )
+
+        if commit_rejections:
             rej_snap = tables["rejections"].current_snapshot()
             record_lake_applied_batch(
                 conn,

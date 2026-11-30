@@ -1199,6 +1199,33 @@ class Processor:
 
         # 1. Resolve target article_id (following superseded_by) and check inflight state.
         target = _resolve_phase2_target(conn, message)
+        try:
+            if is_blocked(conn, target.raw_url, publisher_hosts=publisher.article_hosts):
+                _mark_phase2_skipped(conn, target.article_id, now=staged_at)
+                routed_target_blk = route_filtered_outcome(
+                    conn,
+                    source_id=publisher.id,
+                    reason=FilteredReason.BLOCKED,
+                    stage="validate",
+                    ingest_path="live",
+                    occurred_at=staged_at,
+                    lang=publisher.lang,
+                    raw_url=target.raw_url,
+                    article_id=target.article_id,
+                    emitted_key=message.emitted_key,
+                    bronze_pointer=message.bronze_pointer,
+                    detail="Blocked by ctl.blocklist",
+                    pipeline_version=self.pipeline_version,
+                )
+                return ProcessResult(
+                    status="filtered",
+                    article_id=target.article_id,
+                    reason=FilteredReason.BLOCKED,
+                    outcome_key=routed_target_blk.outcome_key,
+                )
+        except InvalidUrlError:
+            pass
+
         if target.inflight_staging_key is not None:
             raise StagingInProgressError(
                 article_id=target.article_id,
@@ -1458,6 +1485,37 @@ class Processor:
                 reason=filtered_reason,
                 outcome_key=routed_lang.outcome_key,
             )
+
+        # 4b. Check extracted rel=canonical against ctl.blocklist before alias registration/staging.
+        if extraction.canonical_url:
+            try:
+                if is_blocked(
+                    conn, extraction.canonical_url, publisher_hosts=publisher.article_hosts
+                ):
+                    _mark_phase2_skipped(conn, target.article_id, now=staged_at)
+                    routed_canon_blk = route_filtered_outcome(
+                        conn,
+                        source_id=publisher.id,
+                        reason=FilteredReason.BLOCKED,
+                        stage="validate",
+                        ingest_path="live",
+                        occurred_at=staged_at,
+                        lang=lang_result.lang,
+                        raw_url=extraction.canonical_url,
+                        article_id=target.article_id,
+                        emitted_key=message.emitted_key,
+                        bronze_pointer=message.bronze_pointer,
+                        detail="Canonical URL blocked by ctl.blocklist",
+                        pipeline_version=self.pipeline_version,
+                    )
+                    return ProcessResult(
+                        status="filtered",
+                        article_id=target.article_id,
+                        reason=FilteredReason.BLOCKED,
+                        outcome_key=routed_canon_blk.outcome_key,
+                    )
+            except InvalidUrlError:
+                pass
 
         # 5. Register final_url (redirect) and rel=canonical (canonical) as aliases of article_id,
         # resolving any identity collisions via earliest first_seen_at (tie-break smaller ID).

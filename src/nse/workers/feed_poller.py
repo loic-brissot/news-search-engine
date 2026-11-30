@@ -27,6 +27,7 @@ import psycopg
 from nse.config import Settings, get_settings
 from nse.contracts.messages import ProcessMessage
 from nse.contracts.reasons import FilteredReason, InvalidReason, OutcomeKind
+from nse.db.blocklist import is_blocked
 from nse.db.quality import record_outcome_event
 from nse.local_stack import create_s3_client, create_sqs_client
 from nse.politeness import PolitenessClient
@@ -519,11 +520,13 @@ class FeedPollResult:
     items_parsed: int = 0
     emitted: int = 0
     skipped_unchanged: int = 0
+    skipped_blocked_items: int = 0
     error: str | None = None
     poll_interval_seconds: int | None = None
     next_poll_at: datetime | None = None
     is_stale: bool = False
     skipped_disabled: bool = False
+    skipped_blocked: bool = False
     skipped_robots: bool = False
     skipped_breaker: bool = False
     quarantine_key: str | None = None
@@ -957,6 +960,35 @@ class FeedPoller:
                 skipped_disabled=True,
             )
 
+        if is_blocked(conn, feed_url, publisher_hosts=publisher.article_hosts):
+            feed_host = extract_url_host(feed_url)
+            route_filtered_outcome(
+                conn,
+                source_id=publisher.id,
+                reason=FilteredReason.BLOCKED,
+                stage="feed_poll",
+                ingest_path="live",
+                occurred_at=polled_at,
+                lang=publisher.lang,
+                host=feed_host,
+                raw_url=feed_url,
+                detail="Blocked by ctl.blocklist",
+            )
+            logger.info(
+                "Skipping feed %s blocked by ctl.blocklist (source=%s)",
+                feed_url,
+                publisher.id,
+            )
+            return FeedPollResult(
+                feed_url=feed_url,
+                source_id=publisher.id,
+                http_status=None,
+                poll_interval_seconds=current_interval_s,
+                next_poll_at=state.next_poll_at if state is not None else None,
+                is_stale=state.is_stale if state is not None else False,
+                skipped_blocked=True,
+            )
+
         host_state = self._politeness.load_host_state(conn, feed_url)
         if (
             host_state is not None
@@ -1360,9 +1392,27 @@ class FeedPoller:
 
         pending_messages: list[ProcessMessage] = []
         skipped_unchanged = 0
+        skipped_blocked_items = 0
         for item in parsed.items:
             if seen_fingerprints.get(item.item_key) == item.fingerprint:
                 skipped_unchanged += 1
+                continue
+
+            if is_blocked(conn, item.raw_url, publisher_hosts=publisher.article_hosts):
+                route_filtered_outcome(
+                    conn,
+                    source_id=publisher.id,
+                    reason=FilteredReason.BLOCKED,
+                    stage="feed_poll",
+                    ingest_path="live",
+                    occurred_at=polled_at,
+                    lang=parsed.feed_lang or publisher.lang,
+                    host=extract_url_host(item.raw_url),
+                    raw_url=item.raw_url,
+                    bronze_pointer=bronze_pointer,
+                    detail="Blocked by ctl.blocklist",
+                )
+                skipped_blocked_items += 1
                 continue
 
             emitted_key = compute_emitted_key(feed_url, item.item_key, item.fingerprint)
@@ -1434,6 +1484,7 @@ class FeedPoller:
             items_parsed=len(parsed.items),
             emitted=emitted_count,
             skipped_unchanged=skipped_unchanged,
+            skipped_blocked_items=skipped_blocked_items,
             poll_interval_seconds=next_interval_s,
             next_poll_at=next_poll_at,
             is_stale=False,
@@ -1685,6 +1736,12 @@ class FeedPoller:
                 elif res.skipped_disabled:
                     logger.info(
                         "Feed skipped (disabled): source=%s feed=%s",
+                        res.source_id,
+                        res.feed_url,
+                    )
+                elif res.skipped_blocked:
+                    logger.info(
+                        "Feed skipped (blocked): source=%s feed=%s",
                         res.source_id,
                         res.feed_url,
                     )

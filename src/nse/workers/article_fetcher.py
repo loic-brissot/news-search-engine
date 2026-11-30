@@ -681,33 +681,36 @@ class ArticleFetcher:
 
         self._politeness.record_success(conn, target_host, now=fetched_at)
 
+        # Re-check blocklist on final_url (covers both same-host URL redirects and cross-host)
+        if final_url != message.raw_url and is_blocked(
+            conn, final_url, publisher_hosts=publisher_hosts
+        ):
+            self._record_filtered_drop(
+                conn,
+                message=message,
+                reason=FilteredReason.BLOCKED,
+                host=final_host,
+                occurred_at=fetched_at,
+                detail="Redirect target blocked by ctl.blocklist",
+            )
+            sqs_client.delete_message(
+                QueueUrl=fetch_queue_url,
+                ReceiptHandle=receipt_handle,
+            )
+            _mark_phase2_skipped(conn, message.article_id)
+            return FetchResult(
+                status="filtered",
+                article_id=message.article_id,
+                raw_url=message.raw_url,
+                final_url=final_url,
+                host=target_host,
+                http_status=status_code,
+                reason=FilteredReason.BLOCKED,
+                deferral_count=message.deferral_count,
+            )
+
         # Re-check policy if redirected to a different host
         if final_host != target_host:
-            if is_blocked(conn, final_url, publisher_hosts=publisher_hosts):
-                self._record_filtered_drop(
-                    conn,
-                    message=message,
-                    reason=FilteredReason.BLOCKED,
-                    host=final_host,
-                    occurred_at=fetched_at,
-                    detail="Redirect target blocked by ctl.blocklist",
-                )
-                sqs_client.delete_message(
-                    QueueUrl=fetch_queue_url,
-                    ReceiptHandle=receipt_handle,
-                )
-                _mark_phase2_skipped(conn, message.article_id)
-                return FetchResult(
-                    status="filtered",
-                    article_id=message.article_id,
-                    raw_url=message.raw_url,
-                    final_url=final_url,
-                    host=target_host,
-                    http_status=status_code,
-                    reason=FilteredReason.BLOCKED,
-                    deferral_count=message.deferral_count,
-                )
-
             if self._politeness.is_tdm_reserved(
                 conn,
                 final_url,
