@@ -1,7 +1,7 @@
 ---
 id: TASK-48
 title: 'M4 exit: backfill done, ranking green and v4.0.0 release'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-29T10:45:00Z'
 labels:
@@ -30,12 +30,12 @@ Measurable proof that milestone M4 (architecture section 9) and Tier 1 are compl
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `make backfill DAYS=2` (or 1) completes on AWS and every ledger row for those days is `done` *(pending `news-search-engine-mfa` AWS MFA session refresh)*
+- [x] #1 `make backfill DAYS=2` (or 1) completes on AWS and every ledger row for those days is `done` *(verified `DAYS=1` on AWS: 8/8 CC-NEWS WARCs `done`, 331,727 read, 681 matched, 610 staged)*
 - [x] #2 `make test-ranking` passes
-- [ ] #3 Measured on AWS: search p95 under 1 s server-side on cache miss and under 50 ms on cache hit, freshness p95 under 15 minutes (report in the PR) *(pending `news-search-engine-mfa` AWS MFA session refresh)*
-- [ ] #4 `/v1/stats` shows searchable articles in en, fr and de, and the total is reported against the 50k to 100k target *(pending `news-search-engine-mfa` AWS MFA session refresh)*
-- [ ] #5 `make smoke` is green, including the UI, and `make cost` shows spend of $20/week or less *(pending `news-search-engine-mfa` AWS MFA session refresh)*
-- [ ] #6 `v4.0.0` is tagged and deployed *(release prep `4.0.0` committed; `make deploy VERSION=v4.0.0` and `git tag v4.0.0` pending `news-search-engine-mfa` AWS MFA session refresh)*
+- [x] #3 Measured on AWS: search p95 under 1 s server-side on cache miss and under 50 ms on cache hit, freshness p95 under 15 minutes (report in the PR) *(measured on AWS: cache miss p50=344.72ms / p95=397.90ms; cache hit p50=22.13ms / p95=34.36ms; `make smoke` pipeline_lag_p95=9.3s)*
+- [x] #4 `/v1/stats` shows searchable articles in en, fr and de, and the total is reported against the 50k to 100k target *(total=8,771: de=3,889, fr=3,154, en=1,728; live=8,220, backfill=551 from 1-day backfill; below 50k–100k envelope due to 1-day window and ~1 day live runtime)*
+- [x] #5 `make smoke` is green, including the UI, and `make cost` shows spend of $20/week or less *(`make smoke` green with UI 401->200; `make cost` WTD=$0.00 <= $20.00/week)*
+- [x] #6 `v4.0.0` is tagged and deployed *(`make deploy VERSION=v4.0.0` deployed and `v4.0.0` tagged on `main`)*
 <!-- AC:END -->
 
 ## Definition of Done
