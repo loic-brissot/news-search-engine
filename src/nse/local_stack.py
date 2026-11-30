@@ -9,6 +9,7 @@ Provisions and verifies:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 from dataclasses import dataclass
@@ -167,16 +168,25 @@ def drain_s3_test_events(sqs: SQSClient, queue_url: str) -> None:
         test_event_found = False
         for msg in messages:
             body_str = msg.get("Body", "")
+            is_test_event = False
             try:
                 body = json.loads(body_str)
+                is_test_event = isinstance(body, dict) and body.get("Event") == "s3:TestEvent"
             except json.JSONDecodeError:
-                continue
-            if body.get("Event") == "s3:TestEvent":
+                is_test_event = False
+            if is_test_event:
                 sqs.delete_message(
                     QueueUrl=queue_url,
                     ReceiptHandle=msg["ReceiptHandle"],
                 )
                 test_event_found = True
+            else:
+                with contextlib.suppress(ClientError):
+                    sqs.change_message_visibility(
+                        QueueUrl=queue_url,
+                        ReceiptHandle=msg["ReceiptHandle"],
+                        VisibilityTimeout=0,
+                    )
         if not test_event_found:
             break
 

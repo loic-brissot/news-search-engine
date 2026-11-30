@@ -35,16 +35,22 @@ if TYPE_CHECKING:
     from mypy_boto3_sqs.type_defs import DeleteMessageBatchRequestEntryTypeDef
 
 
-def _list_user_tables(conn: psycopg.Connection[Any]) -> set[tuple[str, str]]:
+def _list_user_tables(
+    conn: psycopg.Connection[Any],
+    *,
+    include_partitions: bool = True,
+) -> set[tuple[str, str]]:
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT table_schema, table_name
-            FROM information_schema.tables
-            WHERE table_type = 'BASE TABLE'
-              AND table_schema = ANY(%s);
+            SELECT n.nspname, c.relname
+            FROM pg_class AS c
+            JOIN pg_namespace AS n ON n.oid = c.relnamespace
+            WHERE c.relkind IN ('r', 'p')
+              AND n.nspname = ANY(%s)
+              AND (%s OR NOT c.relispartition);
             """,
-            (list(REQUIRED_SCHEMAS),),
+            (list(REQUIRED_SCHEMAS), include_partitions),
         )
         return {(str(row[0]), str(row[1])) for row in cur.fetchall()}
 
@@ -53,9 +59,9 @@ def _reset_postgres(
     database_url: str,
     baseline_tables: set[tuple[str, str]],
 ) -> None:
-    """Drop ad-hoc tables and truncate all migration-managed tables (keeping schema_migrations)."""
+    """Drop ad-hoc tables/partitions and truncate migration-managed tables."""
     with psycopg.connect(database_url, autocommit=True) as conn:
-        current_tables = _list_user_tables(conn)
+        current_tables = _list_user_tables(conn, include_partitions=True)
         extra_tables = current_tables - baseline_tables
         with conn.cursor() as cur:
             for schema_name, table_name in sorted(extra_tables):
@@ -125,7 +131,7 @@ def local_settings() -> Settings:
 @pytest.fixture(scope="session")
 def _baseline_pg_tables(local_settings: Settings) -> set[tuple[str, str]]:
     with psycopg.connect(local_settings.database_url) as conn:
-        return _list_user_tables(conn)
+        return _list_user_tables(conn, include_partitions=False)
 
 
 @pytest.fixture
@@ -156,12 +162,16 @@ def s3_client(local_settings: Settings) -> Iterator[S3Client]:
     queues = ensure_queues(sqs, local_settings)
     for bucket in local_settings.all_buckets:
         _empty_bucket(s3, bucket)
+    for queue_url in queues.values():
+        _drain_queue(sqs, queue_url)
     configure_staging_notifications(s3, sqs, local_settings, queue_urls=queues)
 
     yield s3
 
     for bucket in local_settings.all_buckets:
         _empty_bucket(s3, bucket)
+    for queue_url in queues.values():
+        _drain_queue(sqs, queue_url)
 
 
 @pytest.fixture
