@@ -107,7 +107,10 @@ class Settings(BaseSettings):
         if not self.database_url:
             self.database_url = f"postgresql://nse:nse@localhost:{self.pg_port}/nse"
         if self.aws_endpoint_url == "__UNSET__":
-            self.aws_endpoint_url = f"http://localhost:{self.moto_port}"
+            if self.iceberg_catalog_type == "glue":
+                self.aws_endpoint_url = None
+            else:
+                self.aws_endpoint_url = f"http://localhost:{self.moto_port}"
         return self
 
     @property

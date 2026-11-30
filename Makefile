@@ -1,4 +1,4 @@
-.PHONY: setup export-model up down dev lint test test-contracts test-integration generate-schemas check tf-bootstrap tf-plan
+.PHONY: setup export-model up down dev lint test test-contracts test-integration generate-schemas check tf-bootstrap tf-plan deploy tunnel smoke logs cost ui-credentials admin destroy
 
 AWS_PROFILE_NAME := news-search-engine-mfa
 
@@ -54,3 +54,44 @@ tf-bootstrap:
 tf-plan: export AWS_PROFILE := $(AWS_PROFILE_NAME)
 tf-plan:
 	uv run python scripts/tf_plan.py
+
+deploy: export AWS_PROFILE := $(AWS_PROFILE_NAME)
+deploy:
+	bash scripts/check_aws_auth.sh
+	uv run python scripts/deploy.py $(if $(VERSION),--version "$(VERSION)",)
+
+tunnel: export AWS_PROFILE := $(AWS_PROFILE_NAME)
+tunnel:
+	bash scripts/check_aws_auth.sh
+	uv run python scripts/tunnel.py
+
+smoke: export AWS_PROFILE := $(AWS_PROFILE_NAME)
+smoke:
+	bash scripts/check_aws_auth.sh
+	uv run python scripts/smoke.py
+
+logs: export AWS_PROFILE := $(AWS_PROFILE_NAME)
+logs:
+	@if [ -z "$(SERVICE)" ]; then echo "Usage: make logs SERVICE=<service-name>" >&2; exit 1; fi
+	bash scripts/check_aws_auth.sh
+	AWS_PAGER="" aws logs tail "/nse/$(SERVICE)" --region eu-west-1 --follow --since 1h
+
+cost: export AWS_PROFILE := $(AWS_PROFILE_NAME)
+cost:
+	bash scripts/check_aws_auth.sh
+	uv run python scripts/cost.py
+
+ui-credentials: export AWS_PROFILE := $(AWS_PROFILE_NAME)
+ui-credentials:
+	bash scripts/check_aws_auth.sh
+	uv run python scripts/ui_credentials.py
+
+admin: export AWS_PROFILE := $(AWS_PROFILE_NAME)
+admin:
+	bash scripts/check_aws_auth.sh
+	uv run python scripts/admin_remote.py -- $(ARGS)
+
+destroy: export AWS_PROFILE := $(AWS_PROFILE_NAME)
+destroy:
+	bash scripts/check_aws_auth.sh
+	uv run python scripts/tf_destroy.py

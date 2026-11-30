@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pyiceberg.catalog import Catalog, load_catalog
+from pyiceberg.exceptions import NoSuchNamespaceError
 
 from nse.config import Settings, get_settings
 
@@ -21,9 +22,14 @@ def build_catalog_properties(settings: Settings) -> dict[str, str]:
     else:
         properties = {
             "type": "glue",
-            "region_name": settings.aws_region,
+            "glue.region": settings.aws_region,
+            "client.region": settings.aws_region,
             "warehouse": warehouse,
         }
+        if settings.aws_endpoint_url:
+            properties["glue.endpoint"] = settings.aws_endpoint_url
+            properties["client.access-key-id"] = settings.aws_access_key_id
+            properties["client.secret-access-key"] = settings.aws_secret_access_key
 
     if warehouse.startswith(("s3://", "s3a://")):
         properties["s3.region"] = settings.aws_region
@@ -56,7 +62,10 @@ def load_iceberg_catalog(
 
 def ensure_namespace(catalog: Catalog, namespace: str) -> None:
     """Create the Iceberg namespace if it does not already exist."""
-    catalog.create_namespace_if_not_exists(namespace)
+    try:
+        catalog.load_namespace_properties(namespace)
+    except NoSuchNamespaceError:
+        catalog.create_namespace_if_not_exists(namespace)
 
 
 def check_catalog_health(catalog: Catalog) -> list[tuple[str, ...]]:

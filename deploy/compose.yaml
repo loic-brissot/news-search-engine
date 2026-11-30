@@ -1,0 +1,205 @@
+name: nse
+
+x-nse-env: &nse-env
+  NSE_DATABASE_URL: "postgresql://${NSE_POSTGRES_USER:-nse}:${NSE_POSTGRES_PASSWORD:?NSE_POSTGRES_PASSWORD is required}@postgres:5432/${NSE_POSTGRES_DB:-nse}"
+  NSE_AWS_REGION: "${NSE_AWS_REGION:-eu-west-1}"
+  AWS_REGION: "${NSE_AWS_REGION:-eu-west-1}"
+  AWS_DEFAULT_REGION: "${NSE_AWS_REGION:-eu-west-1}"
+  NSE_BRONZE_BUCKET: "${NSE_BRONZE_BUCKET:?NSE_BRONZE_BUCKET is required}"
+  NSE_STAGING_BUCKET: "${NSE_STAGING_BUCKET:?NSE_STAGING_BUCKET is required}"
+  NSE_QUARANTINE_BUCKET: "${NSE_QUARANTINE_BUCKET:?NSE_QUARANTINE_BUCKET is required}"
+  NSE_LAKE_BUCKET: "${NSE_LAKE_BUCKET:?NSE_LAKE_BUCKET is required}"
+  NSE_QUEUE_PROCESS: "${NSE_QUEUE_PROCESS:-nse-process}"
+  NSE_QUEUE_ARTICLE_FETCH: "${NSE_QUEUE_ARTICLE_FETCH:-nse-article-fetch}"
+  NSE_QUEUE_INDEX_LIVE: "${NSE_QUEUE_INDEX_LIVE:-nse-index-live}"
+  NSE_QUEUE_INDEX_BACKFILL: "${NSE_QUEUE_INDEX_BACKFILL:-nse-index-backfill}"
+  NSE_ICEBERG_CATALOG_TYPE: glue
+  NSE_ICEBERG_WAREHOUSE: "s3://${NSE_LAKE_BUCKET}/"
+  NSE_ICEBERG_NAMESPACE: "${NSE_GLUE_DATABASE:-silver}"
+  NSE_STAGING_RETENTION_DAYS: "${NSE_STAGING_RETENTION_DAYS:-7}"
+  NSE_SWEEPER_INTERVAL_SECONDS: "${NSE_SWEEPER_INTERVAL_SECONDS:-60}"
+  NSE_LAKE_COMMIT_INTERVAL_SECONDS: "${NSE_LAKE_COMMIT_INTERVAL_SECONDS:-300}"
+  NSE_FEED_POLL_INTERVAL_SECONDS: "${NSE_FEED_POLL_INTERVAL_SECONDS:-300}"
+  NSE_HTTP_TIMEOUT_SECONDS: "${NSE_HTTP_TIMEOUT_SECONDS:-15.0}"
+  NSE_API_HOST: "0.0.0.0"
+  NSE_API_PORT: "8000"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - max_connections=100
+      - -c
+      - work_mem=8MB
+    environment:
+      POSTGRES_USER: "${NSE_POSTGRES_USER:-nse}"
+      POSTGRES_PASSWORD: "${NSE_POSTGRES_PASSWORD:?NSE_POSTGRES_PASSWORD is required}"
+      POSTGRES_DB: "${NSE_POSTGRES_DB:-nse}"
+    volumes:
+      - /opt/nse/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${NSE_POSTGRES_USER:-nse} -d ${NSE_POSTGRES_DB:-nse}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1280m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: eu-west-1
+        awslogs-group: /nse/postgres
+        awslogs-stream: postgres
+
+  migrate:
+    image: "${NSE_IMAGE:?NSE_IMAGE is required}"
+    command: ["migrate"]
+    restart: "no"
+    environment:
+      <<: *nse-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: eu-west-1
+        awslogs-group: /nse/migrate
+        awslogs-stream: migrate
+
+  feed-poller:
+    image: "${NSE_IMAGE:?NSE_IMAGE is required}"
+    command: ["feed-poller"]
+    restart: unless-stopped
+    environment:
+      <<: *nse-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 256m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: eu-west-1
+        awslogs-group: /nse/feed-poller
+        awslogs-stream: feed-poller
+
+  processor:
+    image: "${NSE_IMAGE:?NSE_IMAGE is required}"
+    command: ["processor"]
+    restart: unless-stopped
+    environment:
+      <<: *nse-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 768m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: eu-west-1
+        awslogs-group: /nse/processor
+        awslogs-stream: processor
+
+  indexer:
+    image: "${NSE_IMAGE:?NSE_IMAGE is required}"
+    command: ["indexer"]
+    restart: unless-stopped
+    environment:
+      <<: *nse-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 256m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: eu-west-1
+        awslogs-group: /nse/indexer
+        awslogs-stream: indexer
+
+  lake-committer:
+    image: "${NSE_IMAGE:?NSE_IMAGE is required}"
+    command: ["lake-committer"]
+    restart: unless-stopped
+    environment:
+      <<: *nse-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 384m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: eu-west-1
+        awslogs-group: /nse/lake-committer
+        awslogs-stream: lake-committer
+
+  api:
+    image: "${NSE_IMAGE:?NSE_IMAGE is required}"
+    command: ["api"]
+    restart: unless-stopped
+    environment:
+      <<: *nse-env
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 768m
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: eu-west-1
+        awslogs-group: /nse/api
+        awslogs-stream: api
