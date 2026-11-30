@@ -1,7 +1,365 @@
-# Curated RSS/Atom publisher seed list (D2).
-# M0 starts with BBC News; the full ~60-publisher en/fr/de seed is curated in M2.
+# Curated RSS/Atom publisher seed list (D2, §2.1).
+# French is intentionally over-weighted because French is < 3% of CC-NEWS.
 
 publishers:
+  # ---------------------------------------------------------------------------
+  # French (fr) — 30 publishers
+  # ---------------------------------------------------------------------------
+  - id: le-monde
+    name: Le Monde
+    lang: fr
+    tier: 1
+    feeds:
+      - https://www.lemonde.fr/rss/une.xml
+      - https://www.lemonde.fr/international/rss_full.xml
+      - https://www.lemonde.fr/economie/rss_full.xml
+      - https://www.lemonde.fr/pixels/rss_full.xml
+      - https://www.lemonde.fr/politique/rss_full.xml
+    article_hosts:
+      - www.lemonde.fr
+
+  - id: le-figaro
+    name: Le Figaro
+    lang: fr
+    tier: 1
+    feeds:
+      - https://www.lefigaro.fr/rss/figaro_actualites.xml
+      - https://www.lefigaro.fr/rss/figaro_international.xml
+      - https://www.lefigaro.fr/rss/figaro_economie.xml
+      - https://www.lefigaro.fr/rss/figaro_politique.xml
+    article_hosts:
+      - www.lefigaro.fr
+
+  - id: liberation
+    name: Libération
+    lang: fr
+    tier: 1
+    feeds:
+      - https://www.liberation.fr/arc/outboundfeeds/rss-all/collection/accueil-une/?outputType=xml
+      - https://www.liberation.fr/arc/outboundfeeds/rss-all/category/international/?outputType=xml
+      - https://www.liberation.fr/arc/outboundfeeds/rss-all/category/politique/?outputType=xml
+      - https://www.liberation.fr/arc/outboundfeeds/rss-all/category/economie/?outputType=xml
+    article_hosts:
+      - www.liberation.fr
+
+  - id: franceinfo
+    name: Franceinfo
+    lang: fr
+    tier: 1
+    feeds:
+      - https://www.franceinfo.fr/titres.rss
+      - https://www.franceinfo.fr/monde.rss
+      - https://www.franceinfo.fr/france.rss
+      - https://www.franceinfo.fr/economie.rss
+    article_hosts:
+      - www.franceinfo.fr
+      - www.francetvinfo.fr
+
+  - id: rfi
+    name: RFI
+    lang: fr
+    tier: 1
+    feeds:
+      - https://www.rfi.fr/fr/rss
+      - https://www.rfi.fr/fr/monde/rss
+      - https://www.rfi.fr/fr/france/rss
+    article_hosts:
+      - www.rfi.fr
+    article_path_allow:
+      - "^/fr/"
+
+  - id: france24-fr
+    name: France 24
+    lang: fr
+    tier: 1
+    feeds:
+      - https://www.france24.com/fr/rss
+      - https://www.france24.com/fr/france/rss
+      - https://www.france24.com/fr/europe/rss
+    article_hosts:
+      - www.france24.com
+    article_path_allow:
+      - "^/fr/"
+
+  - id: nouvel-obs
+    name: Le Nouvel Obs
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.nouvelobs.com/a-la-une/rss.xml
+      - https://www.nouvelobs.com/monde/rss.xml
+      - https://www.nouvelobs.com/politique/rss.xml
+    article_hosts:
+      - www.nouvelobs.com
+
+  - id: lexpress
+    name: L'Express
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.lexpress.fr/arc/outboundfeeds/rss/alaune.xml
+      - https://www.lexpress.fr/arc/outboundfeeds/rss/monde.xml
+    article_hosts:
+      - www.lexpress.fr
+
+  - id: mediapart
+    name: Mediapart
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.mediapart.fr/articles/feed
+    article_hosts:
+      - www.mediapart.fr
+
+  - id: courrier-international
+    name: Courrier international
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.courrierinternational.com/feed/all/rss.xml
+    article_hosts:
+      - www.courrierinternational.com
+
+  - id: 20-minutes-fr
+    name: 20 Minutes
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.20minutes.fr/feeds/rss-une.xml
+      - https://www.20minutes.fr/feeds/rss-monde.xml
+      - https://www.20minutes.fr/feeds/rss-france.xml
+      - https://www.20minutes.fr/feeds/rss-economie.xml
+    article_hosts:
+      - www.20minutes.fr
+
+  - id: bfmtv
+    name: BFMTV
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.bfmtv.com/rss/news-24-7/
+      - https://www.bfmtv.com/rss/international/
+      - https://www.bfmtv.com/rss/economie/
+      - https://www.bfmtv.com/rss/politique/
+    article_hosts:
+      - www.bfmtv.com
+
+  - id: ouest-france
+    name: Ouest-France
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.ouest-france.fr/rss/une
+      - https://www.ouest-france.fr/rss/france
+      - https://www.ouest-france.fr/rss/monde
+    article_hosts:
+      - www.ouest-france.fr
+
+  - id: le-parisien
+    name: Le Parisien
+    lang: fr
+    tier: 2
+    feeds:
+      - https://feeds.leparisien.fr/leparisien/rss
+    article_hosts:
+      - www.leparisien.fr
+
+  - id: la-tribune
+    name: La Tribune
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.latribune.fr/rss/homepage
+    article_hosts:
+      - www.latribune.fr
+
+  - id: sud-ouest
+    name: Sud Ouest
+    lang: fr
+    tier: 3
+    feeds:
+      - https://www.sudouest.fr/essentiel/rss.xml
+      - https://www.sudouest.fr/rss.xml
+    article_hosts:
+      - www.sudouest.fr
+
+  - id: la-depeche
+    name: La Dépêche du Midi
+    lang: fr
+    tier: 3
+    feeds:
+      - https://www.ladepeche.fr/rss.xml
+    article_hosts:
+      - www.ladepeche.fr
+
+  - id: le-progres
+    name: Le Progrès
+    lang: fr
+    tier: 3
+    feeds:
+      - https://www.leprogres.fr/rss
+    article_hosts:
+      - www.leprogres.fr
+
+  - id: le-dauphine
+    name: Le Dauphiné Libéré
+    lang: fr
+    tier: 3
+    feeds:
+      - https://www.ledauphine.com/rss
+    article_hosts:
+      - www.ledauphine.com
+
+  - id: dna
+    name: Dernières Nouvelles d'Alsace
+    lang: fr
+    tier: 3
+    feeds:
+      - https://www.dna.fr/rss
+    article_hosts:
+      - www.dna.fr
+
+  - id: midi-libre
+    name: Midi Libre
+    lang: fr
+    tier: 3
+    feeds:
+      - https://www.midilibre.fr/rss.xml
+    article_hosts:
+      - www.midilibre.fr
+
+  - id: humanite
+    name: L'Humanité
+    lang: fr
+    tier: 3
+    feeds:
+      - https://www.humanite.fr/feed
+    article_hosts:
+      - www.humanite.fr
+
+  - id: huffpost-fr
+    name: Le HuffPost
+    lang: fr
+    tier: 3
+    feeds:
+      - https://www.huffingtonpost.fr/rss/all_headline.xml
+    article_hosts:
+      - www.huffingtonpost.fr
+
+  - id: public-senat
+    name: Public Sénat
+    lang: fr
+    tier: 3
+    feeds:
+      - https://www.publicsenat.fr/feed
+    article_hosts:
+      - www.publicsenat.fr
+
+  - id: reporterre
+    name: Reporterre
+    lang: fr
+    tier: 3
+    feeds:
+      - https://reporterre.net/spip.php?page=backend
+    article_hosts:
+      - reporterre.net
+
+  - id: numerama
+    name: Numerama
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.numerama.com/feed/
+    article_hosts:
+      - www.numerama.com
+
+  - id: next-ink
+    name: Next
+    lang: fr
+    tier: 3
+    feeds:
+      - https://next.ink/feed/
+    article_hosts:
+      - next.ink
+
+  - id: frandroid
+    name: Frandroid
+    lang: fr
+    tier: 3
+    feeds:
+      - https://www.frandroid.com/feed
+    article_hosts:
+      - www.frandroid.com
+
+  - id: sciences-et-avenir
+    name: Sciences et Avenir
+    lang: fr
+    tier: 3
+    feeds:
+      - https://www.sciencesetavenir.fr/rss.xml
+    article_hosts:
+      - www.sciencesetavenir.fr
+
+  - id: radio-canada
+    name: Radio-Canada Info
+    lang: fr
+    tier: 2
+    feeds:
+      - https://ici.radio-canada.ca/info/rss/info
+    article_hosts:
+      - ici.radio-canada.ca
+
+  - id: la-presse
+    name: La Presse
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.lapresse.ca/actualites/rss
+      - https://www.lapresse.ca/international/rss
+      - https://www.lapresse.ca/affaires/rss
+    article_hosts:
+      - www.lapresse.ca
+
+  - id: la-libre
+    name: La Libre Belgique
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.lalibre.be/arc/outboundfeeds/rss/section/belgique/?outputType=xml
+      - https://www.lalibre.be/arc/outboundfeeds/rss/section/international/?outputType=xml
+    article_hosts:
+      - www.lalibre.be
+
+  - id: le-temps
+    name: Le Temps
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.letemps.ch/articles.rss
+    article_hosts:
+      - www.letemps.ch
+
+  - id: le-devoir
+    name: Le Devoir
+    lang: fr
+    tier: 2
+    feeds:
+      - https://www.ledevoir.com/rss/manchettes.xml
+    article_hosts:
+      - www.ledevoir.com
+
+  - id: euronews-fr
+    name: Euronews (FR)
+    lang: fr
+    tier: 2
+    feeds:
+      - https://fr.euronews.com/rss
+    article_hosts:
+      - fr.euronews.com
+
+  # ---------------------------------------------------------------------------
+  # English (en) — 21 publishers
+  # ---------------------------------------------------------------------------
   - id: bbc-news
     name: BBC News
     lang: en
@@ -14,3 +372,455 @@ publishers:
       - www.bbc.com
     article_path_allow:
       - "^/news/"
+
+  - id: the-guardian
+    name: The Guardian
+    lang: en
+    tier: 1
+    feeds:
+      - https://www.theguardian.com/world/rss
+      - https://www.theguardian.com/uk-news/rss
+      - https://www.theguardian.com/uk/technology/rss
+      - https://www.theguardian.com/science/rss
+    article_hosts:
+      - www.theguardian.com
+
+  - id: npr
+    name: NPR
+    lang: en
+    tier: 1
+    feeds:
+      - https://feeds.npr.org/1001/rss.xml
+      - https://feeds.npr.org/1004/rss.xml
+      - https://feeds.npr.org/1019/rss.xml
+    article_hosts:
+      - www.npr.org
+
+  - id: nytimes
+    name: The New York Times
+    lang: en
+    tier: 1
+    feeds:
+      - https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml
+      - https://rss.nytimes.com/services/xml/rss/nyt/World.xml
+      - https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml
+    article_hosts:
+      - www.nytimes.com
+
+  - id: washington-post
+    name: The Washington Post
+    lang: en
+    tier: 1
+    feeds:
+      - https://feeds.washingtonpost.com/rss/world
+    article_hosts:
+      - www.washingtonpost.com
+
+  - id: financial-times
+    name: Financial Times
+    lang: en
+    tier: 1
+    feeds:
+      - https://www.ft.com/rss/home/international
+    article_hosts:
+      - www.ft.com
+
+  - id: al-jazeera
+    name: Al Jazeera
+    lang: en
+    tier: 2
+    feeds:
+      - https://www.aljazeera.com/xml/rss/all.xml
+    article_hosts:
+      - www.aljazeera.com
+
+  - id: abc-news-au
+    name: ABC News (Australia)
+    lang: en
+    tier: 2
+    feeds:
+      - https://www.abc.net.au/news/feed/2942460/rss.xml
+      - https://www.abc.net.au/news/feed/51120/rss.xml
+    article_hosts:
+      - www.abc.net.au
+    article_path_allow:
+      - "^/news/"
+
+  - id: pbs-newshour
+    name: PBS NewsHour
+    lang: en
+    tier: 2
+    feeds:
+      - https://www.pbs.org/newshour/feeds/rss/headlines
+      - https://www.pbs.org/newshour/feeds/rss/world
+    article_hosts:
+      - www.pbs.org
+    article_path_allow:
+      - "^/newshour/"
+
+  - id: sky-news
+    name: Sky News
+    lang: en
+    tier: 2
+    feeds:
+      - https://feeds.skynews.com/feeds/rss/home.xml
+      - https://feeds.skynews.com/feeds/rss/world.xml
+      - https://feeds.skynews.com/feeds/rss/uk.xml
+      - https://feeds.skynews.com/feeds/rss/technology.xml
+    article_hosts:
+      - news.sky.com
+
+  - id: independent
+    name: The Independent
+    lang: en
+    tier: 2
+    feeds:
+      - https://www.independent.co.uk/news/world/rss
+      - https://www.independent.co.uk/news/uk/rss
+    article_hosts:
+      - www.independent.co.uk
+
+  - id: cbs-news
+    name: CBS News
+    lang: en
+    tier: 2
+    feeds:
+      - https://www.cbsnews.com/latest/rss/main
+      - https://www.cbsnews.com/latest/rss/world
+      - https://www.cbsnews.com/latest/rss/tech
+    article_hosts:
+      - www.cbsnews.com
+
+  - id: abc-news-us
+    name: ABC News (US)
+    lang: en
+    tier: 2
+    feeds:
+      - https://abcnews.com/abcnews/topstories
+      - https://abcnews.com/abcnews/internationalheadlines
+      - https://abcnews.com/abcnews/technologyheadlines
+    article_hosts:
+      - abcnews.com
+      - abcnews.go.com
+
+  - id: cnbc
+    name: CNBC
+    lang: en
+    tier: 2
+    feeds:
+      - https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114
+      - https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362
+    article_hosts:
+      - www.cnbc.com
+
+  - id: irish-times
+    name: The Irish Times
+    lang: en
+    tier: 2
+    feeds:
+      - https://www.irishtimes.com/arc/outboundfeeds/rss/
+    article_hosts:
+      - www.irishtimes.com
+
+  - id: ars-technica
+    name: Ars Technica
+    lang: en
+    tier: 2
+    feeds:
+      - https://feeds.arstechnica.com/arstechnica/index
+      - https://feeds.arstechnica.com/arstechnica/science
+      - https://feeds.arstechnica.com/arstechnica/technology-lab
+    article_hosts:
+      - arstechnica.com
+
+  - id: the-verge
+    name: The Verge
+    lang: en
+    tier: 2
+    feeds:
+      - https://www.theverge.com/rss/index.xml
+    article_hosts:
+      - www.theverge.com
+
+  - id: techcrunch
+    name: TechCrunch
+    lang: en
+    tier: 2
+    feeds:
+      - https://techcrunch.com/feed/
+    article_hosts:
+      - techcrunch.com
+
+  - id: wired
+    name: WIRED
+    lang: en
+    tier: 2
+    feeds:
+      - https://www.wired.com/feed/rss
+      - https://www.wired.com/feed/category/science/latest/rss
+    article_hosts:
+      - www.wired.com
+
+  - id: euronews-en
+    name: Euronews (EN)
+    lang: en
+    tier: 2
+    feeds:
+      - https://www.euronews.com/rss
+    article_hosts:
+      - www.euronews.com
+
+  - id: politico-eu
+    name: POLITICO Europe
+    lang: en
+    tier: 2
+    feeds:
+      - https://www.politico.eu/feed/
+    article_hosts:
+      - www.politico.eu
+
+  # ---------------------------------------------------------------------------
+  # German (de) — 20 publishers
+  # ---------------------------------------------------------------------------
+  - id: tagesschau
+    name: Tagesschau
+    lang: de
+    tier: 1
+    feeds:
+      - https://www.tagesschau.de/infoservices/alle-meldungen-100~rss2.xml
+      - https://www.tagesschau.de/ausland/index~rss2.xml
+      - https://www.tagesschau.de/inland/index~rss2.xml
+      - https://www.tagesschau.de/wirtschaft/index~rss2.xml
+    article_hosts:
+      - www.tagesschau.de
+
+  - id: der-spiegel
+    name: DER SPIEGEL
+    lang: de
+    tier: 1
+    feeds:
+      - https://www.spiegel.de/schlagzeilen/index.rss
+      - https://www.spiegel.de/ausland/index.rss
+      - https://www.spiegel.de/wirtschaft/index.rss
+      - https://www.spiegel.de/netzwelt/index.rss
+    article_hosts:
+      - www.spiegel.de
+
+  - id: zeit-online
+    name: ZEIT ONLINE
+    lang: de
+    tier: 1
+    feeds:
+      - https://newsfeed.zeit.de/index
+      - https://newsfeed.zeit.de/politik/index
+      - https://newsfeed.zeit.de/wirtschaft/index
+      - https://newsfeed.zeit.de/digital/index
+    article_hosts:
+      - www.zeit.de
+
+  - id: sueddeutsche-zeitung
+    name: Süddeutsche Zeitung
+    lang: de
+    tier: 1
+    feeds:
+      - https://rss.sueddeutsche.de/rss/Topthemen
+      - https://rss.sueddeutsche.de/rss/Politik
+      - https://rss.sueddeutsche.de/rss/Wirtschaft
+    article_hosts:
+      - www.sueddeutsche.de
+
+  - id: faz
+    name: Frankfurter Allgemeine Zeitung
+    lang: de
+    tier: 1
+    feeds:
+      - https://www.faz.net/rss/aktuell/
+      - https://www.faz.net/rss/aktuell/politik/
+      - https://www.faz.net/rss/aktuell/wirtschaft/
+      - https://www.faz.net/rss/aktuell/wissen/
+    article_hosts:
+      - www.faz.net
+
+  - id: deutschlandfunk
+    name: Deutschlandfunk
+    lang: de
+    tier: 1
+    feeds:
+      - https://www.deutschlandfunk.de/nachrichten-100.rss
+      - https://www.deutschlandfunk.de/politikportal-100.rss
+      - https://www.deutschlandfunk.de/wirtschaft-106.rss
+    article_hosts:
+      - www.deutschlandfunk.de
+
+  - id: zdf-heute
+    name: ZDFheute
+    lang: de
+    tier: 1
+    feeds:
+      - https://www.zdfheute.de/rss/zdf/nachrichten
+      - https://www.zdfheute.de/rss/zdf/politik
+    article_hosts:
+      - www.zdfheute.de
+      - www.zdf.de
+
+  - id: die-welt
+    name: WELT
+    lang: de
+    tier: 2
+    feeds:
+      - https://www.welt.de/feeds/latest.rss
+      - https://www.welt.de/feeds/section/politik.rss
+      - https://www.welt.de/feeds/section/wirtschaft.rss
+    article_hosts:
+      - www.welt.de
+
+  - id: taz
+    name: taz
+    lang: de
+    tier: 2
+    feeds:
+      - https://taz.de/!p4608;rss/
+    article_hosts:
+      - taz.de
+
+  - id: heise-online
+    name: heise online
+    lang: de
+    tier: 2
+    feeds:
+      - https://www.heise.de/rss/heise-atom.xml
+      - https://www.heise.de/rss/heise-top-atom.xml
+    article_hosts:
+      - www.heise.de
+
+  - id: golem
+    name: Golem.de
+    lang: de
+    tier: 2
+    feeds:
+      - https://rss.golem.de/rss.php?feed=RSS2.0
+    article_hosts:
+      - www.golem.de
+
+  - id: n-tv
+    name: n-tv
+    lang: de
+    tier: 2
+    feeds:
+      - https://www.n-tv.de/rss
+      - https://www.n-tv.de/politik/rss
+      - https://www.n-tv.de/wirtschaft/rss
+    article_hosts:
+      - www.n-tv.de
+
+  - id: stern
+    name: stern.de
+    lang: de
+    tier: 2
+    feeds:
+      - https://www.stern.de/feed/standard/alle-nachrichten/
+      - https://www.stern.de/feed/standard/politik/
+    article_hosts:
+      - www.stern.de
+
+  - id: tagesspiegel
+    name: Der Tagesspiegel
+    lang: de
+    tier: 2
+    feeds:
+      - https://www.tagesspiegel.de/contentexport/feed/home
+      - https://www.tagesspiegel.de/contentexport/feed/politik
+      - https://www.tagesspiegel.de/contentexport/feed/wirtschaft
+    article_hosts:
+      - www.tagesspiegel.de
+
+  - id: handelsblatt
+    name: Handelsblatt
+    lang: de
+    tier: 2
+    feeds:
+      - https://feeds.cms.handelsblatt.com/finanzen
+      - https://feeds.cms.handelsblatt.com/politik
+      - https://feeds.cms.handelsblatt.com/wirtschaft
+    article_hosts:
+      - www.handelsblatt.com
+
+  - id: wiwo
+    name: WirtschaftsWoche
+    lang: de
+    tier: 2
+    feeds:
+      - https://feeds.cms.wiwo.de/rss/schlagzeilen
+      - https://feeds.cms.wiwo.de/rss/technologie
+    article_hosts:
+      - www.wiwo.de
+
+  - id: mdr
+    name: MDR Aktuell
+    lang: de
+    tier: 2
+    feeds:
+      - https://www.mdr.de/nachrichten/index~rss2.xml
+    article_hosts:
+      - www.mdr.de
+
+  - id: srf-news
+    name: SRF News
+    lang: de
+    tier: 2
+    feeds:
+      - https://www.srf.ch/news/bnf/rss/1646
+      - https://www.srf.ch/news/bnf/rss/1890
+      - https://www.srf.ch/news/bnf/rss/1922
+    article_hosts:
+      - www.srf.ch
+    article_path_allow:
+      - "^/news/"
+
+  - id: der-standard
+    name: DER STANDARD
+    lang: de
+    tier: 2
+    feeds:
+      - https://www.derstandard.at/rss
+      - https://www.derstandard.at/rss/wirtschaft
+      - https://www.derstandard.at/rss/international
+    article_hosts:
+      - www.derstandard.at
+
+  - id: orf-news
+    name: ORF.at News
+    lang: de
+    tier: 2
+    feeds:
+      - https://rss.orf.at/news.xml
+    article_hosts:
+      - orf.at
+      - news.orf.at
+
+  - id: euronews-de
+    name: Euronews (DE)
+    lang: de
+    tier: 2
+    feeds:
+      - https://de.euronews.com/rss
+    article_hosts:
+      - de.euronews.com
+
+  - id: netzpolitik
+    name: netzpolitik.org
+    lang: de
+    tier: 3
+    feeds:
+      - https://netzpolitik.org/feed/
+    article_hosts:
+      - netzpolitik.org
+
+  - id: spektrum
+    name: Spektrum.de
+    lang: de
+    tier: 3
+    feeds:
+      - https://www.spektrum.de/alias/rss/spektrum-de-rss-feed/996406
+    article_hosts:
+      - www.spektrum.de

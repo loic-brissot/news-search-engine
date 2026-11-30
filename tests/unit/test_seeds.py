@@ -95,6 +95,38 @@ def test_individual_loaders_work_with_default_paths() -> None:
     assert any(p.id == "bbc-news" for p in publishers_cfg.publishers)
 
 
+def test_real_seed_meets_task20_invariants() -> None:
+    seed = load_seed_config()
+
+    publishers = seed.publishers
+    assert len(publishers) >= 55
+
+    all_feeds = [feed_url for pub in publishers for feed_url in pub.feeds]
+    assert len(all_feeds) >= 140
+
+    publisher_ids = [pub.id for pub in publishers]
+    assert len(publisher_ids) == len(set(publisher_ids))
+    assert len(all_feeds) == len(set(all_feeds))
+
+    by_lang: dict[str, int] = {"en": 0, "fr": 0, "de": 0}
+    seen_article_hosts: set[str] = set()
+    for pub in publishers:
+        assert pub.lang in {"en", "fr", "de"}
+        assert pub.tier in {1, 2, 3}
+        assert len(pub.article_hosts) >= 1
+        assert len(pub.feeds) >= 1
+        by_lang[pub.lang] += 1
+        for host in pub.article_hosts:
+            assert host not in seen_article_hosts, f"Duplicate article_host {host!r}"
+            seen_article_hosts.add(host)
+
+    assert by_lang["en"] >= 12
+    assert by_lang["fr"] >= 12
+    assert by_lang["de"] >= 12
+    assert by_lang["fr"] > by_lang["en"]
+    assert by_lang["fr"] > by_lang["de"]
+
+
 def test_adding_new_language_purely_via_config(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
