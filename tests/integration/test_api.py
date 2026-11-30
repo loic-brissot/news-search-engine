@@ -657,6 +657,9 @@ def test_search_collapses_exact_duplicates_into_duplicates_array(
             == "deleted"
         )
 
+        # Clear the 2-minute result cache (D15) so the post-tombstone query hits Postgres.
+        app.state.search_cache.results.clear()
+
         resp_after = client.get(
             "/v1/search",
             params={"q": "ECB Frankfurt eurozone inflation", "limit": 10},

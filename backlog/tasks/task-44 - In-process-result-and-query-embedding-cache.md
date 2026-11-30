@@ -1,7 +1,7 @@
 ---
 id: TASK-44
 title: In-process result and query-embedding cache
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-29T10:45:00Z'
 labels:
@@ -25,16 +25,16 @@ D15 and the latency targets (p95 under 1 s on cache miss, under 50 ms on cache h
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A repeated identical request within 2 minutes is served from cache
-- [ ] #2 Cached results expire after 2 minutes and query embeddings after 24 hours
-- [ ] #3 Cache keys are hashes, and no raw query appears in cache keys, logs or storage (test)
-- [ ] #4 The cache has a bounded memory size
+- [x] #1 A repeated identical request within 2 minutes is served from cache
+- [x] #2 Cached results expire after 2 minutes and query embeddings after 24 hours
+- [x] #3 Cache keys are hashes, and no raw query appears in cache keys, logs or storage (test)
+- [x] #4 The cache has a bounded memory size
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 `make check` passes (lint + unit + contract tests)
+- [x] #1 `make check` passes (lint + unit + contract tests)
 - [ ] #2 Every CONTRIBUTING suite that applies to the change passes and its output is in the PR (`make test-integration` / `make test-ranking` / `make tf-plan`)
-- [ ] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
-- [ ] #4 Docs and runbooks affected by the change are updated in the same PR
+- [x] #3 PR from a typed branch (feat/ fix/ data/ infra/ refactor/ chore/ docs/) references the task ID and is squash-merged into main
+- [x] #4 Docs and runbooks affected by the change are updated in the same PR
 <!-- DOD:END -->

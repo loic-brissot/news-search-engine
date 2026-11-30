@@ -1,6 +1,16 @@
 """FastAPI hybrid search API and retrieval helpers (TASK-12)."""
 
 from nse.api.app import HealthResponse, create_app, main, run_api_server
+from nse.api.cache import (
+    DEFAULT_EMBEDDING_CACHE_MAXSIZE,
+    DEFAULT_EMBEDDING_CACHE_TTL_SECONDS,
+    DEFAULT_RESULT_CACHE_MAXSIZE,
+    DEFAULT_RESULT_CACHE_TTL_SECONDS,
+    BoundedTTLCache,
+    SearchCache,
+    hash_embedding_key,
+    hash_search_result_key,
+)
 from nse.api.search import (
     CANDIDATE_LIMIT,
     DEFAULT_RECENCY_BIAS,
@@ -50,8 +60,12 @@ from nse.api.stats import (
 
 __all__ = [
     "CANDIDATE_LIMIT",
+    "DEFAULT_EMBEDDING_CACHE_MAXSIZE",
+    "DEFAULT_EMBEDDING_CACHE_TTL_SECONDS",
     "DEFAULT_RECENCY_BIAS",
     "DEFAULT_RECENCY_HALF_LIFE_HOURS",
+    "DEFAULT_RESULT_CACHE_MAXSIZE",
+    "DEFAULT_RESULT_CACHE_TTL_SECONDS",
     "DEFAULT_SEARCH_LIMIT",
     "DISCOVERY_SLO_TARGET_SECONDS",
     "MAX_MEDIAN_DROP_POINTS",
@@ -64,6 +78,7 @@ __all__ = [
     "TOP_HOST_CAP_WINDOW",
     "VALID_SEARCH_SORTS",
     "ArticleResponse",
+    "BoundedTTLCache",
     "DateSourceMixStats",
     "FeedHealthSummary",
     "FreshnessStats",
@@ -78,6 +93,7 @@ __all__ = [
     "ReconciliationStats",
     "ScoreDebug",
     "SearchArticleResult",
+    "SearchCache",
     "SearchDuplicateResult",
     "SearchResponse",
     "SearchSort",
@@ -91,6 +107,8 @@ __all__ = [
     "evaluate_publisher_degraded",
     "fuse_rrf",
     "get_article_by_id",
+    "hash_embedding_key",
+    "hash_search_result_key",
     "hybrid_search",
     "main",
     "run_api_server",

@@ -138,9 +138,13 @@ class Settings(BaseSettings):
     metrics_enabled: bool | None = Field(default=None)
     metrics_publish_interval_seconds: int = Field(default=60, ge=1)
 
-    # API server
+    # API server & in-process caching (D15)
     api_host: str = Field(default="0.0.0.0")
     api_port: int = Field(default=8000)
+    search_result_cache_ttl_seconds: int = Field(default=120, ge=0)
+    search_result_cache_maxsize: int = Field(default=1024, ge=0)
+    query_embedding_cache_ttl_seconds: int = Field(default=86400, ge=0)
+    query_embedding_cache_maxsize: int = Field(default=4096, ge=0)
 
     @field_validator("aws_endpoint_url", mode="before")
     @classmethod

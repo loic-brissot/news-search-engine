@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
+from nse.api.cache import SearchCache, hash_embedding_key, hash_search_result_key
 from nse.contracts.snapshots import SummarySource
 from nse.embeddings.e5 import Embedder
 from nse.seeds import SeedConfig
@@ -440,6 +441,7 @@ def hybrid_search(
     candidate_limit: int = CANDIDATE_LIMIT,
     rrf_k: int = RRF_K,
     now: datetime | None = None,
+    cache: SearchCache | None = None,
 ) -> SearchResponse:
     """Execute lexical + dense retrieval, fuse with RRF (k=60), and apply D12 ranking."""
     clean_query = query.strip()
@@ -503,8 +505,36 @@ def hybrid_search(
         offset = 0
         reference_now = now.astimezone(UTC) if now is not None else datetime.now(UTC)
 
-    # Compute the e5 query embedding outside any database transaction (D14).
-    query_vector = embedder.embed_query(clean_query)
+    result_cache_key: str | None = None
+    if cache is not None:
+        result_cache_key = hash_search_result_key(
+            clean_query=clean_query,
+            embedding_model=embedder.embedding_model,
+            lang=normalized_lang,
+            source=normalized_source,
+            from_dt=normalized_from,
+            to_dt=normalized_to,
+            sort=sort,
+            recency_bias=recency_bias,
+            limit=limit,
+            cursor=cursor.strip() if cursor is not None else None,
+            debug=debug,
+            candidate_limit=candidate_limit,
+            rrf_k=rrf_k,
+        )
+        cached_response = cache.results.get(result_cache_key)
+        if cached_response is not None:
+            return cached_response.model_copy(deep=True)
+
+    # Compute (or reuse cached) e5 query embedding outside any database transaction (D14, D15).
+    emb_cache_key = hash_embedding_key(clean_query, embedding_model=embedder.embedding_model)
+    cached_vector = cache.embeddings.get(emb_cache_key) if cache is not None else None
+    if cached_vector is not None:
+        query_vector = list(cached_vector)
+    else:
+        query_vector = embedder.embed_query(clean_query)
+        if cache is not None:
+            cache.embeddings.set(emb_cache_key, tuple(query_vector))
     query_vec_literal = format_halfvec_literal(query_vector)
 
     with conn.transaction(), conn.cursor() as cur:
@@ -535,7 +565,15 @@ def hybrid_search(
             max_candidates=candidate_limit,
         )
         if not rrf_scores:
-            return SearchResponse(results=[], total_candidates=0, limit=limit, next_cursor=None)
+            empty_response = SearchResponse(
+                results=[],
+                total_candidates=0,
+                limit=limit,
+                next_cursor=None,
+            )
+            if cache is not None and result_cache_key is not None:
+                cache.results.set(result_cache_key, empty_response.model_copy(deep=True))
+            return empty_response
 
         lexical_ranks = _rank_map(lexical_ids, max_candidates=candidate_limit)
         dense_ranks = _rank_map(dense_ids, max_candidates=candidate_limit)
@@ -725,12 +763,15 @@ def hybrid_search(
             )
         )
 
-    return SearchResponse(
+    response = SearchResponse(
         results=assembled,
         total_candidates=len(rrf_scores),
         limit=limit,
         next_cursor=next_cursor,
     )
+    if cache is not None and result_cache_key is not None:
+        cache.results.set(result_cache_key, response.model_copy(deep=True))
+    return response
 
 
 def get_article_by_id(

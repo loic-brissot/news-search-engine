@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 import nse
 from nse.admin.apikeys import verify_api_key
+from nse.api.cache import SearchCache
 from nse.api.search import (
     DEFAULT_RECENCY_BIAS,
     DEFAULT_SEARCH_LIMIT,
@@ -70,11 +71,18 @@ def create_app(
     embedder: Embedder | None = None,
     sqs_client: Any | None = None,
     metrics_publisher: CloudWatchMetricsPublisher | None = None,
+    search_cache: SearchCache | None = None,
 ) -> FastAPI:
     """Construct the FastAPI application for `/healthz`, `/v1/search`, and `/v1/stats`."""
     cfg = settings or get_settings()
     resolved_seeds = seed_config or load_seed_config(cfg.seeds_dir)
     metrics = metrics_publisher or CloudWatchMetricsPublisher.from_settings(cfg)
+    active_cache = search_cache or SearchCache.from_settings(
+        result_ttl_seconds=cfg.search_result_cache_ttl_seconds,
+        result_maxsize=cfg.search_result_cache_maxsize,
+        embedding_ttl_seconds=cfg.query_embedding_cache_ttl_seconds,
+        embedding_maxsize=cfg.query_embedding_cache_maxsize,
+    )
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -89,6 +97,7 @@ def create_app(
         version=nse.__version__,
         lifespan=_lifespan,
     )
+    app.state.search_cache = active_cache
 
     def _resolve_embedder() -> Embedder:
         if embedder is not None:
@@ -245,6 +254,7 @@ def create_app(
                     limit=limit,
                     cursor=cursor,
                     debug=debug,
+                    cache=active_cache,
                 )
             except (InvalidCursorError, ValueError) as exc:
                 raise HTTPException(
