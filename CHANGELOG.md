@@ -8,6 +8,19 @@ as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning--releases).
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-11-30
+
+### Added
+- Resumable CC-NEWS backfill (`backfill prepare` WARC ledger + host `robots.txt`/TDM pre-resolution, and `backfill run` streaming with `stale_in_crawl` filtering) (#43, #44)
+- Exact-duplicate grouping by body `content_hash` in Postgres `serve.articles` (#45)
+- Full `GET /v1/search` hybrid ranking with pushed-down filters (`lang`, `source`, `from`, `to`), RRF + recency + source prior, host cap, cursor pagination, `debug=true`, and `GET /v1/articles/{id}` (#46)
+- In-process TTL caches for search results (2 min) and query embeddings (24 h) with zero raw-query retention (#47)
+- Golden-query ranking regression suite (`tests/ranking/golden.yaml`, `make test-ranking`) verifying recall@10, nDCG@10, and exact-duplicate collapse (#48)
+- Basic-auth server-rendered search UI (Jinja + HTMX) behind constant-time SSM credentials (#49)
+
+### Changed
+- Refreshed `README.md` with Tier 1 built status, API/UI quickstarts, deferred scope summary, and verified internal documentation links across `README.md`, `CONTRIBUTING.md`, and `docs/`
+
 ## [3.0.0] - 2026-11-30
 
 ### Added
@@ -62,7 +75,8 @@ as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning--releases).
 - Hourly PyIceberg lake committer with per-table `nse.staging_watermark` snapshots, `lake_gap` guard, and embedded staging-intent sweeper (#13)
 - Full M0 local Compose stack (`make dev`), end-to-end vertical-slice integration test, and `v0.0.0` release (#14)
 
-[Unreleased]: https://github.com/loic-brissot/news-search-engine/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/loic-brissot/news-search-engine/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/loic-brissot/news-search-engine/compare/v0.0.0...v1.0.0

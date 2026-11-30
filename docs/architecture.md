@@ -4,7 +4,7 @@
 
 ## Summary
 
-**Mission** ([brief](requirements.md)): search any query, get back ranked news articles in English, French and German. The accent is on data management: collection hygiene, identity, idempotency, error routing, lakehouse, retention.
+**Mission** ([brief](brief.md)): search any query, get back ranked news articles in English, French and German. The accent is on data management: collection hygiene, identity, idempotency, error routing, lakehouse, retention.
 
 | Scale envelope (Tier 1) | Target |
 |---|---|
