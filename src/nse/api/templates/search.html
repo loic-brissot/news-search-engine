@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="search-panel">
+  <form
+    method="get"
+    action="/"
+    hx-get="/"
+    hx-target="#search-results"
+    hx-push-url="true"
+    hx-indicator="#loading-indicator"
+  >
+    <div class="query-row">
+      <input
+        type="search"
+        name="q"
+        value="{{ q }}"
+        placeholder="Search news in English, French, or German..."
+        aria-label="Search query"
+      >
+      <button type="submit" class="btn-primary">Search</button>
+    </div>
+
+    <div class="filters-row">
+      <div class="filter-field">
+        <label for="filter-lang">Language</label>
+        <select id="filter-lang" name="lang">
+          <option value="">All languages</option>
+          {% for item in languages %}
+          <option value="{{ item.code }}" {% if selected_lang == item.code %}selected{% endif %}>
+            {{ item.code | upper }} &mdash; {{ item.name }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="filter-field">
+        <label for="filter-source">Source</label>
+        <select id="filter-source" name="source">
+          <option value="">All sources</option>
+          {% for pub in publishers %}
+          <option value="{{ pub.id }}" {% if selected_source == pub.id %}selected{% endif %}>
+            {{ pub.name }} ({{ pub.lang | upper }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="filter-field">
+        <label for="filter-from">From date</label>
+        <input id="filter-from" type="date" name="from" value="{{ from_value }}">
+      </div>
+
+      <div class="filter-field">
+        <label for="filter-to">To date</label>
+        <input id="filter-to" type="date" name="to" value="{{ to_value }}">
+      </div>
+
+      <div class="filter-field">
+        <label for="filter-sort">Sort</label>
+        <select id="filter-sort" name="sort">
+          <option value="relevance" {% if selected_sort == "relevance" %}selected{% endif %}>Relevance</option>
+          <option value="date" {% if selected_sort == "date" %}selected{% endif %}>Newest first</option>
+        </select>
+      </div>
+
+      <div class="filter-actions">
+        <a href="/" class="reset-link">Reset</a>
+        <span id="loading-indicator" class="htmx-indicator">Searching&hellip;</span>
+      </div>
+    </div>
+  </form>
+</section>
+
+<section id="search-results" aria-live="polite">
+  {% include "_results.html" %}
+</section>
+{% endblock %}

@@ -14,6 +14,7 @@ from typing import Annotated, Any, cast
 import psycopg
 import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Path, Query, Request, Response, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict
 
 import nse
@@ -32,6 +33,14 @@ from nse.api.search import (
     hybrid_search,
 )
 from nse.api.stats import StatsResponse, collect_stats
+from nse.api.ui import (
+    build_ui_context,
+    create_ui_templates,
+    is_htmx_request,
+    normalize_optional_param,
+    parse_ui_date_bound,
+    require_basic_auth,
+)
 from nse.config import Settings, get_settings
 from nse.embeddings.e5 import Embedder, get_embedder
 from nse.metrics import CloudWatchMetricsPublisher
@@ -98,6 +107,7 @@ def create_app(
         lifespan=_lifespan,
     )
     app.state.search_cache = active_cache
+    templates = create_ui_templates()
 
     def _resolve_embedder() -> Embedder:
         if embedder is not None:
@@ -141,6 +151,136 @@ def create_app(
     async def healthz() -> HealthResponse:
         """Return service health and `pyproject.toml` version without authentication."""
         return HealthResponse(status="ok", version=nse.__version__)
+
+    def _render_ui_search(
+        request: Request,
+        *,
+        q: str | None,
+        lang: str | None,
+        source: str | None,
+        from_raw: str | None,
+        to_raw: str | None,
+        sort: str,
+        cursor: str | None,
+        authorization: str | None,
+        force_partial: bool = False,
+    ) -> HTMLResponse:
+        require_basic_auth(
+            authorization,
+            expected_username=cfg.ui_basic_auth_username,
+            expected_password=cfg.ui_basic_auth_password,
+        )
+
+        clean_q = normalize_optional_param(q) or ""
+        clean_lang = (normalize_optional_param(lang) or "").lower()
+        clean_source = normalize_optional_param(source) or ""
+        clean_from_raw = normalize_optional_param(from_raw) or ""
+        clean_to_raw = normalize_optional_param(to_raw) or ""
+        clean_sort = (normalize_optional_param(sort) or "relevance").lower()
+        clean_cursor = normalize_optional_param(cursor)
+
+        search_response: SearchResponse | None = None
+        error_message: str | None = None
+
+        if clean_q:
+            try:
+                if clean_lang and clean_lang not in resolved_seeds.supported_languages:
+                    supported = ", ".join(sorted(resolved_seeds.supported_languages))
+                    raise ValueError(
+                        f"Unsupported language filter. Supported languages: {supported}."
+                    )
+                if clean_sort not in VALID_SEARCH_SORTS:
+                    raise ValueError("Unsupported sort parameter. Expected 'relevance' or 'date'.")
+                from_dt = parse_ui_date_bound(clean_from_raw, end_of_day=False)
+                to_dt = parse_ui_date_bound(clean_to_raw, end_of_day=True)
+                active_embedder = _resolve_embedder()
+                with psycopg.connect(cfg.database_url) as conn:
+                    search_response = hybrid_search(
+                        conn,
+                        query=clean_q,
+                        embedder=active_embedder,
+                        seed_config=resolved_seeds,
+                        lang=clean_lang or None,
+                        source=clean_source or None,
+                        from_dt=from_dt,
+                        to_dt=to_dt,
+                        sort=cast(SearchSort, clean_sort),
+                        limit=DEFAULT_SEARCH_LIMIT,
+                        cursor=clean_cursor,
+                        cache=active_cache,
+                    )
+            except (InvalidCursorError, ValueError) as exc:
+                error_message = str(exc)
+
+        template_name = (
+            "_results.html" if (force_partial or is_htmx_request(request)) else "search.html"
+        )
+        context = build_ui_context(
+            request,
+            seed_config=resolved_seeds,
+            q=clean_q,
+            lang=clean_lang,
+            source=clean_source,
+            from_value=clean_from_raw,
+            to_value=clean_to_raw,
+            sort=clean_sort if clean_sort in VALID_SEARCH_SORTS else "relevance",
+            search_response=search_response,
+            error_message=error_message,
+            version=nse.__version__,
+        )
+        return templates.TemplateResponse(request, template_name, context)
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def ui_home(
+        request: Request,
+        q: Annotated[str | None, Query()] = None,
+        lang: Annotated[str | None, Query()] = None,
+        source: Annotated[str | None, Query()] = None,
+        from_raw: Annotated[str | None, Query(alias="from")] = None,
+        to_raw: Annotated[str | None, Query(alias="to")] = None,
+        sort: Annotated[str, Query()] = "relevance",
+        cursor: Annotated[str | None, Query()] = None,
+        authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+    ) -> HTMLResponse:
+        """Server-rendered search UI (Jinja2 + HTMX) behind HTTP Basic auth (D17)."""
+        return _render_ui_search(
+            request,
+            q=q,
+            lang=lang,
+            source=source,
+            from_raw=from_raw,
+            to_raw=to_raw,
+            sort=sort,
+            cursor=cursor,
+            authorization=authorization,
+            force_partial=False,
+        )
+
+    @app.get("/ui/search", response_class=HTMLResponse, include_in_schema=False)
+    def ui_search_partial(
+        request: Request,
+        q: Annotated[str | None, Query()] = None,
+        lang: Annotated[str | None, Query()] = None,
+        source: Annotated[str | None, Query()] = None,
+        from_raw: Annotated[str | None, Query(alias="from")] = None,
+        to_raw: Annotated[str | None, Query(alias="to")] = None,
+        sort: Annotated[str, Query()] = "relevance",
+        cursor: Annotated[str | None, Query()] = None,
+        authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+    ) -> HTMLResponse:
+        """HTMX partial search results endpoint behind HTTP Basic auth (D17)."""
+        return _render_ui_search(
+            request,
+            q=q,
+            lang=lang,
+            source=source,
+            from_raw=from_raw,
+            to_raw=to_raw,
+            sort=sort,
+            cursor=cursor,
+            authorization=authorization,
+            force_partial=is_htmx_request(request),
+        )
 
     @app.get("/v1/search", response_model=SearchResponse)
     def search(

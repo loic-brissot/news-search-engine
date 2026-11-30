@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}News Search Engine{% endblock %}</title>
+  <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --text: #14181f;
+      --muted: #5a6472;
+      --border: #dfe3ea;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --badge-bg: #eef2ff;
+      --badge-text: #1e3a8a;
+      --error-bg: #fef2f2;
+      --error-border: #fecaca;
+      --error-text: #991b1b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 3rem;
+    }
+    header.site-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 1.5rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.75rem;
+    }
+    header.site-header h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    header.site-header a {
+      color: inherit;
+      text-decoration: none;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+    .search-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+    }
+    .query-row {
+      display: flex;
+      gap: 0.625rem;
+      margin-bottom: 0.875rem;
+    }
+    .query-row input[type="search"] {
+      flex: 1;
+      padding: 0.625rem 0.875rem;
+      font-size: 1rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      outline: none;
+    }
+    .query-row input[type="search"]:focus,
+    .filters-row select:focus,
+    .filters-row input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.12);
+    }
+    .btn-primary {
+      padding: 0.625rem 1.25rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .filters-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 0.75rem;
+      align-items: end;
+    }
+    .filter-field label {
+      display: block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin-bottom: 0.25rem;
+    }
+    .filter-field select,
+    .filter-field input {
+      width: 100%;
+      padding: 0.45rem 0.6rem;
+      font-size: 0.9rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--text);
+    }
+    .filter-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding-bottom: 0.25rem;
+    }
+    .reset-link {
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .reset-link:hover { text-decoration: underline; }
+    .htmx-indicator {
+      display: none;
+      font-size: 0.875rem;
+      color: var(--muted);
+      margin-left: 0.5rem;
+    }
+    .htmx-request .htmx-indicator,
+    .htmx-indicator.htmx-request {
+      display: inline;
+    }
+    .error-banner {
+      background: var(--error-bg);
+      border: 1px solid var(--error-border);
+      color: var(--error-text);
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      font-size: 0.95rem;
+    }
+    .results-meta {
+      font-size: 0.875rem;
+      color: var(--muted);
+      margin-bottom: 1rem;
+    }
+    .empty-state {
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      padding: 2rem;
+      text-align: center;
+      color: var(--muted);
+    }
+    .article-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.875rem;
+    }
+    .article-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.25rem;
+    }
+    .article-title {
+      margin: 0 0 0.4rem;
+      font-size: 1.1rem;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    .article-title a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .article-title a:hover { text-decoration: underline; }
+    .article-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 0.5rem;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+      background: var(--badge-bg);
+      color: var(--badge-text);
+      font-weight: 600;
+      font-size: 0.75rem;
+    }
+    .article-summary {
+      margin: 0;
+      font-size: 0.95rem;
+      color: #27303f;
+    }
+    .article-summary.muted {
+      color: var(--muted);
+      font-style: italic;
+    }
+    .duplicates-box {
+      margin-top: 0.65rem;
+      padding-top: 0.5rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+    }
+    .duplicates-box summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .duplicates-list {
+      margin: 0.4rem 0 0 1rem;
+      padding: 0;
+    }
+    .duplicates-list li {
+      margin-bottom: 0.25rem;
+    }
+    .duplicates-list a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .duplicates-list a:hover { text-decoration: underline; }
+    .pagination {
+      margin-top: 1.25rem;
+      display: flex;
+      justify-content: center;
+    }
+    .btn-secondary {
+      display: inline-block;
+      padding: 0.5rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    .btn-secondary:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="site-header">
+      <h1><a href="/">News Search Engine</a></h1>
+      <span class="subtitle">EN &middot; FR &middot; DE{% if version %} &middot; v{{ version }}{% endif %}</span>
+    </header>
+    {% block content %}{% endblock %}
+  </div>
+</body>
+</html>

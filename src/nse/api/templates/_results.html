@@ -1,0 +1,64 @@
+{% if error_message %}
+<div class="error-banner" role="alert">{{ error_message }}</div>
+{% elif search_response is none %}
+<div class="empty-state">
+  Enter a search query above and optionally filter by language, source, or publication date.
+</div>
+{% else %}
+<div class="results-meta">
+  {% if search_response.results %}
+    Showing {{ search_response.results | length }} of {{ search_response.total_candidates }} matching articles
+  {% else %}
+    No articles matched your query and filters.
+  {% endif %}
+</div>
+
+{% if search_response.results %}
+<ol class="article-list">
+  {% for article in search_response.results %}
+  <li class="article-card">
+    <h2 class="article-title">
+      <a href="{{ article.url }}" target="_blank" rel="noopener noreferrer">{{ article.title }}</a>
+    </h2>
+    <div class="article-meta">
+      <span class="badge">{{ article.lang | upper }}</span>
+      <span class="article-source">{{ publisher_names.get(article.source, article.source) }}</span>
+      <span>&middot;</span>
+      <time datetime="{{ article.published_at.isoformat() }}">{{ article.published_at | format_utc }}</time>
+    </div>
+    {% if article.summary %}
+    <p class="article-summary">{{ article.summary }}</p>
+    {% else %}
+    <p class="article-summary muted">No publisher summary available.</p>
+    {% endif %}
+
+    {% if article.duplicates %}
+    <details class="duplicates-box">
+      <summary>{{ article.duplicates | length }} duplicate{{ "s" if article.duplicates | length != 1 else "" }}</summary>
+      <ul class="duplicates-list">
+        {% for dup in article.duplicates %}
+        <li>
+          <a href="{{ dup.url }}" target="_blank" rel="noopener noreferrer">{{ dup.title }}</a>
+          &mdash; {{ publisher_names.get(dup.source, dup.source) }} ({{ dup.lang | upper }}, {{ dup.published_at | format_utc }})
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}
+
+{% if next_page_url %}
+<div class="pagination">
+  <a
+    href="{{ next_page_url }}"
+    hx-get="{{ next_page_url }}"
+    hx-target="#search-results"
+    hx-push-url="true"
+    class="btn-secondary"
+  >Next page</a>
+</div>
+{% endif %}
+{% endif %}

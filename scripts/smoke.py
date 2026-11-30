@@ -234,6 +234,24 @@ def evaluate_stats_response(
     return discovery_p95, pipeline_p95, sample_size, errors
 
 
+def evaluate_ui_response(
+    unauth_status_code: int,
+    auth_status_code: int,
+    has_form: bool,
+) -> list[str]:
+    """Validate that the search UI requires Basic auth (401) and renders behind it (200)."""
+    errors: list[str] = []
+    if unauth_status_code != 401:
+        errors.append(
+            f"UI / unauthenticated request returned HTTP {unauth_status_code}, expected 401."
+        )
+    if auth_status_code != 200:
+        errors.append(f"Authenticated UI / returned HTTP {auth_status_code}, expected 200.")
+    elif not has_form:
+        errors.append("Authenticated UI / response did not contain the expected search form HTML.")
+    return errors
+
+
 def check_live_queue_ages(
     cloudwatch_client: Any,
     *,
@@ -428,6 +446,59 @@ if api_key:
 else:
     stats_error = "No smoke API key available for /v1/stats."
 
+def _read_env_file(path):
+    values = {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                values[k.strip()] = v.strip()
+    except FileNotFoundError:
+        pass
+    return values
+
+env_values = _read_env_file("/opt/nse/.env")
+ui_user = env_values.get("NSE_UI_BASIC_AUTH_USERNAME", "")
+ui_pass = env_values.get("NSE_UI_BASIC_AUTH_PASSWORD", "")
+
+ui_unauth_status = 0
+ui_status = 0
+ui_has_form = False
+ui_error = None
+
+try:
+    with urllib.request.urlopen("http://127.0.0.1:8000/", timeout=10) as resp:
+        ui_unauth_status = resp.status
+except urllib.error.HTTPError as exc:
+    ui_unauth_status = exc.code
+except Exception as exc:
+    ui_unauth_status = 0
+    ui_error = str(exc)
+
+if ui_user and ui_pass:
+    import base64
+    token = base64.b64encode(f"{ui_user}:{ui_pass}".encode("utf-8")).decode("ascii")
+    ui_req = urllib.request.Request(
+        "http://127.0.0.1:8000/",
+        headers={"Authorization": f"Basic {token}"},
+    )
+    try:
+        with urllib.request.urlopen(ui_req, timeout=10) as resp:
+            ui_status = resp.status
+            ui_body = resp.read().decode("utf-8", errors="replace")
+            ui_has_form = ('name="q"' in ui_body) and ("News Search Engine" in ui_body)
+    except urllib.error.HTTPError as exc:
+        ui_status = exc.code
+        ui_error = str(exc)
+    except Exception as exc:
+        ui_status = 0
+        ui_error = str(exc)
+else:
+    ui_error = "Missing NSE_UI_BASIC_AUTH_USERNAME or NSE_UI_BASIC_AUTH_PASSWORD in /opt/nse/.env."
+
 def _compact_compose_raw(raw):
     rows = _parse_ps(raw)
     return json.dumps([
@@ -465,6 +536,10 @@ print(json.dumps({
     "stats_status": stats_status,
     "stats_payload": _compact_stats_payload(stats_payload),
     "stats_error": stats_error,
+    "ui_unauth_status": ui_unauth_status,
+    "ui_status": ui_status,
+    "ui_has_form": ui_has_form,
+    "ui_error": ui_error,
 }))
 """.strip()
 
@@ -591,6 +666,16 @@ def evaluate_probe_and_dlqs(
             f"[OK] Authenticated /v1/stats HTTP 200 sample_size={sample_size} "
             f"discovery_lag_p95_seconds={disc_str} pipeline_lag_p95_seconds={pipe_str}"
         )
+
+    ui_unauth_status = int(probe.get("ui_unauth_status") or 0)
+    ui_status = int(probe.get("ui_status") or 0)
+    ui_has_form = bool(probe.get("ui_has_form"))
+    ui_errors = evaluate_ui_response(ui_unauth_status, ui_status, ui_has_form)
+    if probe.get("ui_error") and ui_errors:
+        ui_errors.append(f"UI / detail: {probe['ui_error']}")
+    errors.extend(ui_errors)
+    if not ui_errors:
+        info.append("[OK] UI / behind Basic auth HTTP 401 (unauth) -> HTTP 200 (auth)")
 
     dlq_statuses, dlq_errors = check_dlqs(sqs_client)
     errors.extend(dlq_errors)

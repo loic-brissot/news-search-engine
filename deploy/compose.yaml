@@ -201,6 +201,8 @@ services:
     restart: unless-stopped
     environment:
       <<: *nse-env
+      NSE_UI_BASIC_AUTH_USERNAME: "${NSE_UI_BASIC_AUTH_USERNAME:?NSE_UI_BASIC_AUTH_USERNAME is required}"
+      NSE_UI_BASIC_AUTH_PASSWORD: "${NSE_UI_BASIC_AUTH_PASSWORD:?NSE_UI_BASIC_AUTH_PASSWORD is required}"
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

@@ -412,6 +412,10 @@ def _healthy_probe() -> dict[str, Any]:
             }
         },
         "stats_error": None,
+        "ui_unauth_status": 401,
+        "ui_status": 200,
+        "ui_has_form": True,
+        "ui_error": None,
     }
 
 
@@ -460,8 +464,9 @@ def test_smoke_passes_when_all_healthy_and_dlqs_empty() -> None:
     )
     assert passed is True
     assert errors == []
-    assert len(info) == 6
+    assert len(info) == 7
     assert any("pipeline_lag_p95_seconds=85.0s" in line for line in info)
+    assert any("UI / behind Basic auth" in line for line in info)
     assert any("nse-process=12s" in line and "nse-index-live=0s" in line for line in info)
 
 
@@ -548,6 +553,19 @@ def test_smoke_fails_on_unhealthy_container_dlq_healthz_or_search_auth() -> None
     passed, _info, errors = smoke_mod.evaluate_probe_and_dlqs(bad_search, _mock_sqs_client())
     assert passed is False
     assert any("/v1/search" in e and "401" in e for e in errors)
+
+    # UI Basic auth missing (unauthenticated 200) or failing (authenticated 401)
+    open_ui = _healthy_probe()
+    open_ui["ui_unauth_status"] = 200
+    passed, _info, errors = smoke_mod.evaluate_probe_and_dlqs(open_ui, _mock_sqs_client())
+    assert passed is False
+    assert any("UI / unauthenticated request returned HTTP 200" in e for e in errors)
+
+    bad_ui_auth = _healthy_probe()
+    bad_ui_auth["ui_status"] = 401
+    passed, _info, errors = smoke_mod.evaluate_probe_and_dlqs(bad_ui_auth, _mock_sqs_client())
+    assert passed is False
+    assert any("Authenticated UI / returned HTTP 401" in e for e in errors)
 
 
 # ---------------------------------------------------------------------------
@@ -705,7 +723,10 @@ def test_tunnel_checks_plugin_and_builds_port_forward_cmd(monkeypatch: pytest.Mo
     assert tunnel_mod.run_tunnel(instance_id="i-0abc123") == 1
 
 
-def test_ui_credentials_and_admin_remote_helpers() -> None:
+def test_ui_credentials_and_admin_remote_helpers(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     ssm = MagicMock()
     ssm.get_parameter.side_effect = [
         {"Parameter": {"Value": "nse"}},
@@ -713,6 +734,32 @@ def test_ui_credentials_and_admin_remote_helpers() -> None:
     ]
     user, pw = ui_creds_mod.fetch_ui_credentials(ssm)
     assert (user, pw) == ("nse", "secret-pass")
+
+    # Full run_ui_credentials prints credentials from SSM
+    monkeypatch.setattr(
+        ui_creds_mod.subprocess,
+        "run",
+        lambda *_args, **_kw: subprocess.CompletedProcess(args=[], returncode=0),
+    )
+    monkeypatch.setattr(ui_creds_mod, "ensure_aws_profile", lambda: "news-search-engine-mfa")
+    mock_session = MagicMock()
+    mock_ssm = MagicMock()
+    mock_ssm.get_parameter.side_effect = [
+        {"Parameter": {"Value": "nse"}},
+        {"Parameter": {"Value": "ssm-pass-123"}},
+    ]
+    mock_session.client.return_value = mock_ssm
+    monkeypatch.setattr(ui_creds_mod.boto3, "Session", lambda **_kw: mock_session)
+    assert ui_creds_mod.run_ui_credentials() == 0
+    out = capsys.readouterr().out
+    assert "UI Basic Auth Username: nse" in out
+    assert "UI Basic Auth Password: ssm-pass-123" in out
+
+    # Compose api service wires Basic auth env vars
+    compose_data = yaml.safe_load(COMPOSE_PATH.read_text(encoding="utf-8"))
+    api_env = compose_data["services"]["api"]["environment"]
+    assert "NSE_UI_BASIC_AUTH_USERNAME" in api_env
+    assert "NSE_UI_BASIC_AUTH_PASSWORD" in api_env
 
     assert (
         admin_remote_mod.build_admin_command(["apikey", "create", "--owner", "agent demo"])
