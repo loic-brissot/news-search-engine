@@ -95,24 +95,29 @@ Retrieval is hybrid: PostgreSQL full-text search and `multilingual-e5-small` emb
 
 ## Measured results
 
-| Metric | Target | At `v5.0.0` release (2026-11-30) | Latest `/v1/stats` (2026-12-01 03:47 UTC) |
+| Metric | Target | At `v5.0.0` release (2026-11-30) | Latest (2026-12-01 06:35 UTC) |
 |---|---|---|---|
-| Indexed articles | 50k–100k after one week | 8,771 | 9,883 (9,332 live, 551 backfill) |
-| Search latency, cache miss | p95 < 1 s | p50 345 ms, p95 398 ms | not reported by `/v1/stats` |
-| Search latency, cache hit | p95 < 50 ms | p50 22 ms, p95 34 ms | not reported by `/v1/stats` |
-| Pipeline lag (first seen to searchable) | p95 < 2 min | p95 9.3 s | **p50 167 s, p95 1,363 s** |
-| Reconciliation T1–T4 | no unresolved divergence | green | **T1 divergent for 6 hours**, T2–T4 green |
+| Indexed articles | 50k–100k after one week | 8,771 | 10,599 (10,048 live, 551 backfill) |
+| New live articles, steady state | 5–15k/day | — | ~5.6k/day |
+| Live articles with body text | — | — | 71% (7,186 of 10,055) |
+| Search latency, cache miss | p95 < 1 s | p50 345 ms, p95 398 ms | p50 98 ms, p95 316 ms |
+| Search latency, cache hit | p95 < 50 ms | p50 22 ms, p95 34 ms | p50 20 ms, p95 24 ms |
+| Pipeline lag, last hour | p95 < 2 min | p95 9.3 s | p50 4.6 s, p95 8.9 s |
+| Pipeline lag, last 24 hours | p95 < 2 min | — | **p50 124 s, p95 1,304 s** (go-live backlog) |
+| Reconciliation T1–T4 | no unresolved divergence | green | **T1 divergent every evaluated hour**, T2–T4 green |
 | DLQs | empty | empty | empty |
-| AWS spend | ≤ $20/week | $0.00 week-to-date (Free Tier and credits) | — |
+| AWS spend | ≤ $20/week | $0.00 week-to-date | $0.97 week-to-date, $3.41 projected for 7 days |
 
-The release numbers come from `make smoke` and the M4/M5 verification tasks. The unsubsidized run rate is about $10.80/week ([cost model](docs/architecture.md#8-cost-model)).
+The latest column comes from [`/v1/stats`](docs/evidence/stats-2026-12-01T0635Z.json), Postgres queries on the node, and `make cost`. Latency is server-side: 40 distinct queries, each sent twice, from the node to the local API. The release column comes from `make smoke` and the M4/M5 verification tasks; its pipeline lag covers only the last hour. Spend is account-level, because the `project` cost-allocation tag is not active in AWS Billing yet. The unsubsidized run rate is about $10.80/week ([cost model](docs/architecture.md#8-cost-model)).
 
 ## Known issues
 
-- **Freshness regressed.** Pipeline lag p95 is about 23 minutes, against a 2-minute target. The release measurement (9.3 s) was taken on a quiet pipeline. The cause is not diagnosed yet.
-- **T1 intake divergence.** From 15:00 to 20:00 UTC on 2026-11-30, 9–11% of emitted keys per hour had no terminal outcome after 6 hours. T1 has no automatic replay, and the [runbook](docs/runbooks/t1-reconciliation-remediation.md) still requires building SQS messages by hand.
+- **Bursts drain slowly.** At go-live, the first feed polls emitted 5,882 items between 11:00 and 13:00 UTC on 2026-11-30. Indexing them took a p95 of 24 to 44 minutes. Every hour since then has a p95 of 22 s or less. The 24-hour p95 in `/v1/stats` stays above target until the burst leaves the window. Any similar burst, such as a new publisher or a restart after an outage, will break the 2-minute target again.
+- **T1 intake divergence.** Since the T1 logs went live at 15:00 UTC on 2026-11-30, 9–13% of emitted keys in every hour stay in flight and then count as divergent after 6 hours. T2–T4 are green and the DLQs are empty. The steady rate points to a gap in how T1 matches keys rather than to lost data, but this is not confirmed. T1 has no automatic replay, and the [runbook](docs/runbooks/t1-reconciliation-remediation.md) still requires building SQS messages by hand.
+- **Volume is at the low end of the envelope.** Steady-state intake is about 5.6k new articles per day. With the go-live backlog, one week reaches about 45k, below the 50k target.
 - **Backfill yield is low.** Eight `CC-NEWS` WARCs (331,727 records) produced 610 staged articles and no French articles. The design estimate was 10–25k. `CC-NEWS` covers the seed publishers poorly, so backfill cannot fill the volume gap.
-- **Many articles have no body text.** Page fetches were refused 2,051 times by `robots.txt`, 997 times by TDM opt-out, and 640 times by the per-host budget. Those articles are searchable on title and RSS summary only.
+- **29% of live articles have no body text.** 26% are searchable on title and RSS summary only, and 3% on title only. Page fetches were refused 2,398 times by `robots.txt`, 1,129 times by TDM opt-out, and 654 times by the per-host budget.
+- **Lake lag in `/v1/stats` is stale.** `articles_watermark_lag_hours` is refreshed only by the daily 03:05 UTC maintenance job. T3 tie-outs show the lake committing every hour.
 - **Ranking quality is not measured on live data.** The golden-query suite (32 queries over 53 synthetic articles) catches regressions but does not measure relevance.
 
 Details and planned fixes are in [architecture §10](docs/architecture.md#10-known-gaps-and-lessons).

@@ -9,10 +9,10 @@ The News Search Engine searches live and backfilled news articles in English, Fr
 | Scale envelope (Tier 1) | Target | Observed (2026-12-01) |
 |---|---|---|
 | Sources | 79 curated publishers, 165 RSS/Atom feeds (French over-weighted) + 1–2 days of CC-NEWS backfill | 165 feeds enabled, 1 stale. Backfill: 8 WARCs, 610 staged |
-| Volume | ~5–15k new articles/day, ~50–100k searchable by the end of the week | 9,883 indexed |
-| Search latency | p95 < 1 s server-side (cache miss), < 50 ms (cache hit) | p95 398 ms / 34 ms at release |
-| Freshness | p95 < 15 min from publisher feed update to searchable | Pipeline lag p95 1,363 s (target 120 s), see §10 |
-| Cost | ≤ $20/week budget ceiling (on-demand list-price estimate ~$10.80/week, §8) | Inside budget |
+| Volume | ~5–15k new articles/day, ~50–100k searchable by the end of the week | 10,599 indexed, ~5.6k new articles/day in steady state |
+| Search latency | p95 < 1 s server-side (cache miss), < 50 ms (cache hit) | p95 316 ms / 24 ms |
+| Freshness | p95 < 15 min from publisher feed update to searchable | Pipeline lag p95 8.9 s over the last hour. Bursts break the target (§10) |
+| Cost | ≤ $20/week budget ceiling (on-demand list-price estimate ~$10.80/week, §8) | $0.97 week-to-date, $3.41 projected for 7 days |
 
 ```mermaid
 flowchart LR
@@ -69,7 +69,7 @@ Consequences: CC-NEWS serves as a backfill source only, the RSS seed over-weight
 
 - `discovery_lag = first_seen_at − published_at` depends on the publisher and our polling interval.
 - `pipeline_lag = indexed_at − first_seen_at` is our internal latency, with a target of p95 < 2 min. The feed poller checks healthy feeds every 2–10 min. A worst-case 10-min discovery wait plus the 2-min pipeline target stays inside the 15-min SLO. Failing feeds back off to 60 min and appear as stale outside the SLO.
-- `discovery_lag` currently includes items that were already in a feed when it was first polled, so its p95 (~28 days on 2026-12-01) measures feed backlog, not polling delay. The metric must exclude items published before the feed's first successful poll before it can be used against the SLO (§10).
+- `discovery_lag` currently includes items that were already in a feed when it was first polled, so its 24-hour p95 (~24 days on 2026-12-01) measures feed backlog, not polling delay. The metric must exclude items published before the feed's first successful poll before it can be used against the SLO (§10).
 
 ## 3. Tier 1 design
 
@@ -506,31 +506,34 @@ Work progressed through six milestones (`M0`–`M5`) with explicit exit criteria
 
 ### 10.1 Gaps observed on AWS
 
-Source: `/v1/stats` on 2026-12-01 at 03:47 UTC, about 15 hours after the full live path (M2) reached AWS.
+Source: [`/v1/stats`](evidence/stats-2026-12-01T0635Z.json) and Postgres queries on the node, 2026-12-01 at 06:35 UTC, about 26 hours after the first live article.
 
 | Gap | Evidence | Impact |
 |---|---|---|
-| Pipeline lag above target | p50 167 s, p95 1,363 s (target p95 < 120 s). The release check measured 9.3 s on a quiet pipeline | The 15-min freshness SLO is not met at p95 |
-| T1 intake divergence | 2026-11-30 15:00–20:00 UTC: 48–88 divergent keys per hour (9–11%), above the 5-key threshold. T2–T4 green, DLQs empty | Some feed items were emitted but never reached a terminal state. The root cause is not known yet |
+| Bursts drain slowly | The go-live burst (5,882 items, 2026-11-30 11:00–13:00 UTC) was indexed with a p95 of 24–44 min. Every later hour has p95 ≤ 22 s, and the last hour has p95 8.9 s. The 24-hour p95 is 1,304 s | The 2-min target holds in steady state only. A new publisher or a restart after an outage breaks it |
+| T1 intake divergence | Every evaluated hour since T1 started (2026-11-30 15:00 UTC): 9–13% of emitted keys stay in flight, then count as divergent after 6 h. T2–T4 green, DLQs empty | Either T1 misclassifies some keys (for example deferred fetches) or feed items are lost before staging. Not diagnosed yet |
 | T1 has no replay tool | The [T1 runbook](runbooks/t1-reconciliation-remediation.md) ends with building `ProcessMessage` payloads by hand | Remediation is slow and error-prone |
-| `discovery_lag` mixes in feed backlog | p50 4.3 h, p95 ~28 days | The metric cannot be used against the SLO (§2.2) |
-| Low backfill yield | 610 staged from 331,727 records, 0 French | Backfill cannot close the gap to the 50–100k volume envelope |
-| Many articles have no body | Cumulative page-fetch refusals: 2,051 `robots_disallowed`, 997 `tdm_opt_out`, 640 `host_budget_exceeded` | These articles match on title and RSS summary only. Body coverage per publisher is not reported |
+| `discovery_lag` mixes in feed backlog | 24-hour p50 2.6 h, p95 ~24 days. Last hour: p50 6 min | The 24-hour value cannot be used against the SLO (§2.2) |
+| Volume at the low end | ~5.6k new live articles/day in steady state | One week reaches ~45k with the go-live backlog, below the 50k target |
+| Low backfill yield | 610 staged from 331,727 records, 0 French | Backfill cannot close the volume gap |
+| 29% of live articles have no body | 2,595 at `content_quality = 2` (title + RSS summary), 274 at 1 (title only), 7,186 at 3. Cumulative refusals: 2,398 `robots_disallowed`, 1,129 `tdm_opt_out`, 654 `host_budget_exceeded` | These articles match on title and summary only. `/v1/stats` does not report body coverage |
+| Stale lake lag in `/v1/stats` | `articles_watermark_lag_hours` comes from `ops.lake_health`, written once a day at 03:05 UTC. T3 is green every hour | The endpoint shows the lag as of 03:05, not the current lag |
+| Stage timestamps are overwritten | `serve.articles.staged_at` holds the latest version, while `indexed_at` keeps the first | Pipeline lag cannot be split by stage from the serving table |
 | Ranking quality not measured live | The golden suite is synthetic (D12) | Ranking changes cannot be compared on real queries |
 | Unencrypted origin hop | CloudFront to EC2 uses HTTP (D17) | Bearer tokens and Basic auth credentials cross that hop in clear text |
 
 ### 10.2 Next fixes, in order
 
 1. **Live relevance evaluation.** Label ~50 agent-style queries per language on the live corpus (entity lookups, "what happened with X this week", cross-lingual queries) and track nDCG@10 and recall@50 per release. Retrieval quality is what an agent consumes. Today it has the least evidence behind it.
-2. **Attribute pipeline lag by stage.** Report `staged_at − first_seen_at` and `indexed_at − staged_at` separately in `/v1/stats`, then fix the slow stage.
-3. **Find the T1 root cause and add** `nse-admin replay emitted --hour H`**.** The command rebuilds process messages from bronze, so the runbook becomes one command.
-4. **Fix** `discovery_lag`**.** Exclude items published before the feed's first successful poll.
-5. **Report body coverage.** Add the share of articles at `content_quality = 3` per publisher to `/v1/stats`.
+2. **Find the T1 root cause and add `nse-admin replay emitted --hour H`.** Start from the keys that stay in flight, and check whether they are deferred fetches. The command rebuilds process messages from bronze, so the runbook becomes one command.
+3. **Drain bursts faster.** Record the first `staged_at` per article so lag can be split by stage, then batch embeddings or add `processor` replicas for the slow stage. Report a per-hour lag p95 next to the 24-hour value in `/v1/stats`.
+4. **Fix `discovery_lag`.** Exclude items published before the feed's first successful poll.
+5. **Report body coverage and current lake lag.** Add the share of articles at `content_quality = 3` per publisher to `/v1/stats`, and compute the watermark lag on read instead of at 03:05.
 6. **Encrypt the origin hop.** Use origin TLS or a CloudFront VPC origin ([next steps](architecture-next-steps.md#d17-ui-and-access)).
 
 ### 10.3 Lessons
 
 - Most of the effort went into write-path correctness: the commit point, identity, and reconciliation. That work found a real problem within a day (T1). For an agent-facing product the larger risks are coverage and relevance, and those got the least measurement. With a second pass I would build the live evaluation set before the M4 ranking work.
 - The backfill estimate came from the record density of all CC-NEWS languages (§2.1), not from the match rate on seed hosts. Measuring the seed-host match rate on one WARC would have shown the low yield before the work started.
-- The legal posture (D4) is correct, but its cost is visible in the data: a large share of articles carry no body text. At Tier 1 the only full fix is licensed content (Tier 3).
-- Release checks ran on a near-empty pipeline. Latency and freshness targets should be checked again after 24 hours of real load, and the release table should record that date.
+- The legal posture (D4) is correct, but its cost is visible in the data: 29% of live articles carry no body text. At Tier 1 the only full fix is licensed content (Tier 3).
+- The release freshness check used a one-hour window and missed the go-live burst. Freshness should be reported both over the last hour and per hour over 24 hours, so a burst is visible without hiding the steady state.
