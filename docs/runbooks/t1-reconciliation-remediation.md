@@ -1,17 +1,17 @@
 # Runbook — T1 Intake Reconciliation Remediation
 
-Operational procedure for diagnosing and remediating **T1 (Intake)** reconciliation divergence when emitted items in `ops.emitted_log` fail to reach either `ops.staged_log` (`state = 'written'`) or `ops.outcome_log` within 6 hours ([`docs/architecture.md`](../architecture.md) §5.1, §6).
+Operational procedure for diagnosing and remediating **T1 (Intake)** reconciliation divergence when emitted items in `ops.emitted_log` do not reach `ops.staged_log` (`state = 'written'`) or `ops.outcome_log` within 6 hours ([`docs/architecture.md`](../architecture.md) §5.1, §6).
 
 ## When to Use
 
-- The CloudWatch alarm **`Reconciliation divergence`** (`recon_divergence = 1`) fires, or `/v1/stats` reports `recon_divergence: true` on `T1` for an hour `H` (`H + 6h < now`).
-- Note that T2 (Serving) is remediated automatically by `lake-committer` via index queue replay, and T3 (Lake) is remediated via `nse-admin lake replay --hour H`. **T1 requires operator inspection** before replaying.
+- The CloudWatch alarm **`nse-recon-divergence`** (`recon_divergence = 1`) fires, or `/v1/stats` reports `recon_divergence: true` on `T1` for an hour `H` (`H + 6h < now`).
+- `lake-committer` remediates T2 (Serving) automatically via index queue replay, and `nse-admin lake replay --hour H` remediates T3 (Lake). **T1 requires operator inspection** before replaying.
 
 ---
 
 ## 1. Inspect `ops.tieout_results` and `ops.emitted_log`
 
-Connect to Postgres (via SSM port-forward or `docker compose exec postgres psql -U nse -d nse`) and inspect the divergent hour(s):
+Connect to Postgres (via SSM Session Manager and `docker compose -f /opt/nse/compose.yaml --env-file /opt/nse/.env exec postgres psql -U nse -d nse`) and inspect the divergent hour(s):
 
 ```sql
 -- Recent T1 tie-out evaluations with divergence or in-flight backlog
@@ -76,7 +76,7 @@ ORDER BY e.emitted_at ASC;
 
 ## 2. Check DLQs First (`nse-admin dlq redrive`)
 
-If a transient failure or unhandled exception pushed messages to a dead-letter queue, redrive them after fixing the root cause (see [`dlq-redrive.md`](dlq-redrive.md)):
+If a transient failure or unhandled exception pushed messages to a dead-letter queue, fix the root cause and redrive them (see [`dlq-redrive.md`](dlq-redrive.md)):
 
 ```bash
 # Dry-run inspection on process and article-fetch DLQs
@@ -96,7 +96,7 @@ make admin ARGS="dlq redrive --queue article-fetch --json"
 
 ## 3. Check S3 Quarantine (`nse-admin quarantine replay`)
 
-If items failed validation or extraction and were quarantined without an `ops.outcome_log` row (or after a parser/extractor fix), inspect and replay quarantine envelopes (see [`quarantine-replay.md`](quarantine-replay.md)):
+If items failed validation or extraction and landed in S3 quarantine without an `ops.outcome_log` row (or after a parser/extractor fix), inspect and replay quarantine envelopes (see [`quarantine-replay.md`](quarantine-replay.md)):
 
 ```bash
 # Dry-run quarantine replay for the affected host and UTC date
@@ -110,30 +110,31 @@ make admin ARGS="quarantine replay --host <host> --dt <YYYY-MM-DD> --json"
 
 ## 4. Replay from the S3 Bronze Feed Snapshot (`bronze/v1/kind=feed/...`)
 
-If the DLQs and quarantine are empty and `ops.emitted_log` shows `state = 'sent'` with a `bronze_pointer` under `bronze/v1/kind=feed/...` (retention: 30 days), replay directly from the immutable bronze feed snapshot:
+If DLQs and quarantine are empty and `ops.emitted_log` shows `state = 'sent'` with a `bronze_pointer` under `bronze/v1/kind=feed/...` (retention: 30 days), replay from the immutable bronze snapshot:
 
-1. Verify the bronze snapshot exists in S3:
+1. Check that the bronze snapshot exists in S3:
    ```bash
    AWS_PROFILE=news-search-engine-mfa aws s3 ls \
      "s3://<bronze-bucket>/<bronze_pointer>"
    ```
-2. Download and inspect the raw feed XML/Atom snapshot:
+2. Download and inspect the raw feed XML/Atom snapshot (replace `<host>` with the feed URL's normalized hostname):
    ```bash
    AWS_PROFILE=news-search-engine-mfa aws s3 cp \
-     "s3://<bronze-bucket>/bronze/v1/kind=feed/source=<source_id>/dt=<YYYY-MM-DD>/<sha256>.xml.gz" - \
+     "s3://<bronze-bucket>/bronze/v1/kind=feed/host=<host>/dt=<YYYY-MM-DD>/<sha256>.gz" - \
      | gunzip | head -n 40
    ```
 3. Re-enqueue `ProcessMessage` payloads to `nse-process` for the missing `emitted_key`s (preserving `source_id`, `raw_url`, `bronze_pointer`, and `emitted_key`).
-   - Both `Processor` (`ctl.article_registry` + `ops.staged_log` + `ops.outcome_log`) and `ArticleIndexer` (`version` check) are **idempotent**, so replaying an entire feed snapshot or a subset of `emitted_key`s will not create duplicates for items that already succeeded.
-   - For `emitter = 'article_fetcher'`, verify `bronze/v1/kind=article/...` exists and re-enqueue the `kind='article_page'` `ProcessMessage` (or re-enqueue `ArticleFetchMessage` to `nse-article-fetch`).
+   - Both `Processor` (`ctl.article_registry`, `ops.staged_log`, and `ops.outcome_log`) and `ArticleIndexer` (`version` check) are **idempotent**, so replaying a feed snapshot never creates duplicates for items that already succeeded.
+   - For `emitter = 'article_fetcher'`, verify `bronze/v1/kind=article/host=<host>/dt=<YYYY-MM-DD>/<sha256>.gz` exists and re-enqueue the `kind='article_page'` `ProcessMessage` (or re-enqueue `ArticleFetchMessage` to `nse-article-fetch`).
 
 ---
 
-## 5. Re-evaluate and Verify Recovery
+## 5. Re-evaluate and Check Recovery
 
-1. Trigger an immediate tie-out evaluation on the `lake-committer` service:
+1. Trigger an immediate tie-out evaluation on the node:
    ```bash
-   uv run nse lake-committer --reconcile
+   docker compose -f /opt/nse/compose.yaml --env-file /opt/nse/.env run --rm --no-deps \
+     lake-committer lake-committer --reconcile
    ```
-2. Confirm `ops.tieout_results` now shows `divergent_count = 0` and `recon_divergence = false` for hour `H`.
-3. Check `/v1/stats` (via `make tunnel`) and confirm the **`Reconciliation divergence`** CloudWatch alarm clears back to `OK`.
+2. Check that `ops.tieout_results` now reports `divergent_count = 0` and `recon_divergence = false` for hour `H`.
+3. Check `/v1/stats` over CloudFront (`"$(make public-url)/v1/stats"`) and confirm the **`nse-recon-divergence`** CloudWatch alarm clears back to `OK`.

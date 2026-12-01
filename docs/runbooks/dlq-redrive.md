@@ -1,11 +1,11 @@
 # Runbook — DLQ Redrive (`nse-admin dlq redrive`)
 
-Operational procedure for inspecting and redriving poison messages from an SQS dead-letter queue back to its source queue after fixing the underlying failure ([`docs/architecture.md`](../architecture.md) D8, §6).
+Operational procedure for inspecting and redriving poison messages from an SQS dead-letter queue back to its source queue after fixing the root cause ([`docs/architecture.md`](../architecture.md) D8, §6).
 
 ## When to Use
 
-- The CloudWatch alarm **`DLQ not empty`** (`ApproximateNumberOfMessagesVisible > 0` on any DLQ for 5 min) fires, or `make smoke` reports non-zero DLQ depth.
-- Only transient failures or unhandled exceptions (`failed` outcome) reach a DLQ after `maxReceiveCount = 5` receives (retention: 14 days). Expected drops (`filtered`) and malformed inputs (`invalid`) never reach the DLQ.
+- The CloudWatch alarm **`nse-dlq-not-empty`** (`ApproximateNumberOfMessagesVisible > 0` on any DLQ for 5 min) fires, or `make smoke` reports non-zero DLQ depth.
+- Only transient failures or unhandled exceptions (`failed` outcome) reach a DLQ after `maxReceiveCount = 5` receives (retention: 14 days). Expected drops (`filtered`) and malformed inputs (`invalid`) never reach a DLQ.
 
 Supported queue pairs:
 - `process` (`nse-process-dlq` → `nse-process`)
@@ -17,7 +17,7 @@ Supported queue pairs:
 
 ## 1. Diagnose Root Cause Before Redriving
 
-**Never redrive blindly** — if the bug is still live, messages will fail 5 more times and return to the DLQ.
+**Never redrive blindly.** If the bug remains live, messages fail 5 more times and return to the DLQ.
 
 1. Check service logs for the failing worker (`processor`, `article-fetcher`, or `indexer`):
    ```bash
@@ -41,7 +41,7 @@ Test with a small batch first (`--max-messages`), then drain the rest:
 # Canary redrive of 5 messages
 make admin ARGS="dlq redrive --queue process --max-messages 5 --json"
 
-# Watch logs to confirm the canary batch succeeds
+# Watch logs to check the canary batch succeeds
 make logs SERVICE=processor
 
 # Redrive all remaining messages from the DLQ
@@ -57,9 +57,9 @@ make admin ARGS="dlq redrive --queue index-backfill --json"
 ```
 
 JSON output fields:
-- `source_queue`: target source queue name (e.g. `nse-process`)
-- `dlq_queue`: source DLQ name (e.g. `nse-process-dlq`)
-- `dry_run`: `true` if no messages were moved
+- `source_queue`: target source queue name (for example `nse-process`)
+- `dlq_queue`: source DLQ name (for example `nse-process-dlq`)
+- `dry_run`: `true` if the command moved no messages
 - `inspected`: number of messages read from the DLQ
 - `redriven`: number of messages sent to `source_queue` and deleted from `dlq_queue`
 - `would_redrive`: count of messages eligible for redrive
@@ -67,8 +67,8 @@ JSON output fields:
 
 ---
 
-## 3. Verify Recovery
+## 3. Check Recovery
 
-1. Run `make smoke` and confirm all 4 DLQs report `0` visible and `0` in-flight messages.
-2. Confirm the **`DLQ not empty`** CloudWatch alarm clears back to `OK`.
-3. Check `/v1/stats` (via `make tunnel`) for any residual reconciliation divergence (T1 / T2).
+1. Run `make smoke` and check that all 4 DLQs report `0` visible and `0` in-flight messages.
+2. Check that the **`nse-dlq-not-empty`** CloudWatch alarm clears back to `OK`.
+3. Check `/v1/stats` over CloudFront (`"$(make public-url)/v1/stats"`) for any residual T1 or T2 reconciliation divergence.

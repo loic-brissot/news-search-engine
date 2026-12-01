@@ -1,0 +1,3968 @@
+{
+  "search_latency_ms_on_node": {
+    "hit_p50": 19.706371007487178,
+    "hit_p95": 24.45648895518388,
+    "miss_p50": 97.97536899714032,
+    "miss_p95": 315.95459914824454,
+    "n": 40
+  },
+  "serve_articles_by_content_quality": [
+    {
+      "content_quality": 3,
+      "ingest_path": "backfill",
+      "n": 551
+    },
+    {
+      "content_quality": 1,
+      "ingest_path": "live",
+      "n": 274
+    },
+    {
+      "content_quality": 2,
+      "ingest_path": "live",
+      "n": 2595
+    },
+    {
+      "content_quality": 3,
+      "ingest_path": "live",
+      "n": 7186
+    }
+  ],
+  "v1_stats": {
+    "feeds": {
+      "disabled": 0,
+      "enabled": 165,
+      "stale": 1,
+      "stale_ratio": 0.006060606060606061,
+      "total": 165
+    },
+    "freshness": {
+      "discovery_lag_p50_seconds": 9431.810834,
+      "discovery_lag_p95_seconds": 2067179.1991133923,
+      "pipeline_lag_p50_seconds": 124.314762,
+      "pipeline_lag_p95_seconds": 1304.3013522999997,
+      "pipeline_target_seconds": 120,
+      "sample_size": 9992,
+      "slo_target_seconds": 900
+    },
+    "generated_at": "2026-12-01T06:35:11.509964Z",
+    "lake": {
+      "articles_watermark_lag_hours": 1.089360296111111,
+      "tables": {
+        "article_bodies": {
+          "closed_partition_file_counts": {
+            "2026-11-30": 1
+          },
+          "closed_partition_max_files": 1,
+          "last_compacted_day": "2026-11-30",
+          "last_ctl_dump_at": "2026-12-01T03:05:21.697066Z",
+          "last_ctl_dump_key": "ctl-dumps/dt=2026-12-01/ctl-20261201T030521Z.sql.gz",
+          "last_vacuumed_at": "2026-12-01T03:05:21.697066Z",
+          "measured_at": "2026-12-01T03:05:21.697066Z",
+          "snapshot_count": 26,
+          "table_name": "article_bodies",
+          "watermark": "2026-12-01T02:00:00Z",
+          "watermark_lag_hours": 1.089360296111111
+        },
+        "articles": {
+          "closed_partition_file_counts": {
+            "2026-11-30": 1
+          },
+          "closed_partition_max_files": 1,
+          "last_compacted_day": "2026-11-30",
+          "last_ctl_dump_at": "2026-12-01T03:05:21.697066Z",
+          "last_ctl_dump_key": "ctl-dumps/dt=2026-12-01/ctl-20261201T030521Z.sql.gz",
+          "last_vacuumed_at": "2026-12-01T03:05:21.697066Z",
+          "measured_at": "2026-12-01T03:05:21.697066Z",
+          "snapshot_count": 52,
+          "table_name": "articles",
+          "watermark": "2026-12-01T02:00:00Z",
+          "watermark_lag_hours": 1.089360296111111
+        },
+        "fetch_log": {
+          "closed_partition_file_counts": {},
+          "closed_partition_max_files": 0,
+          "last_compacted_day": "2026-11-30",
+          "last_ctl_dump_at": "2026-12-01T03:05:21.697066Z",
+          "last_ctl_dump_key": "ctl-dumps/dt=2026-12-01/ctl-20261201T030521Z.sql.gz",
+          "last_vacuumed_at": "2026-12-01T03:05:21.697066Z",
+          "measured_at": "2026-12-01T03:05:21.697066Z",
+          "snapshot_count": 0,
+          "table_name": "fetch_log",
+          "watermark": null,
+          "watermark_lag_hours": null
+        },
+        "rejections": {
+          "closed_partition_file_counts": {
+            "2026-11-30": 1
+          },
+          "closed_partition_max_files": 1,
+          "last_compacted_day": "2026-11-30",
+          "last_ctl_dump_at": "2026-12-01T03:05:21.697066Z",
+          "last_ctl_dump_key": "ctl-dumps/dt=2026-12-01/ctl-20261201T030521Z.sql.gz",
+          "last_vacuumed_at": "2026-12-01T03:05:21.697066Z",
+          "measured_at": "2026-12-01T03:05:21.697066Z",
+          "snapshot_count": 18,
+          "table_name": "rejections",
+          "watermark": "2026-12-01T02:00:00Z",
+          "watermark_lag_hours": 1.089360296111111
+        },
+        "url_aliases": {
+          "closed_partition_file_counts": {},
+          "closed_partition_max_files": 0,
+          "last_compacted_day": "2026-11-30",
+          "last_ctl_dump_at": "2026-12-01T03:05:21.697066Z",
+          "last_ctl_dump_key": "ctl-dumps/dt=2026-12-01/ctl-20261201T030521Z.sql.gz",
+          "last_vacuumed_at": "2026-12-01T03:05:21.697066Z",
+          "measured_at": "2026-12-01T03:05:21.697066Z",
+          "snapshot_count": 26,
+          "table_name": "url_aliases",
+          "watermark": "2026-12-01T02:00:00Z",
+          "watermark_lag_hours": 1.089360296111111
+        }
+      }
+    },
+    "publishers": [
+      {
+        "articles_staged": 28,
+        "bodies_stored": 14,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 14,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 14,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 28,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 14,
+        "source_id": "20-minutes-fr",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 28,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 110,
+        "bodies_stored": 42,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 42,
+          "feed_rate": 0.38181818181818183,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 68,
+          "jsonld_rate": 0.6181818181818182,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 110,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 42,
+        "source_id": "abc-news-au",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 110,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 18,
+        "bodies_stored": 9,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 9,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 9,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 18,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 9,
+        "source_id": "abc-news-us",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 18,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 18,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 18,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": null,
+        "lang_checks": 18,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 0,
+        "source_id": "al-jazeera",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 18,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 35,
+        "bodies_stored": 14,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 14,
+          "feed_rate": 0.4,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 2,
+          "html_meta_rate": 0.05714285714285714,
+          "jsonld": 19,
+          "jsonld_rate": 0.5428571428571428,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 35,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 14,
+        "source_id": "bbc-news",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 35,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 103,
+        "bodies_stored": 49,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 49,
+          "feed_rate": 0.47572815533980584,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 41,
+          "html_meta_rate": 0.39805825242718446,
+          "jsonld": 13,
+          "jsonld_rate": 0.1262135922330097,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 0.9968454258675079,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 103,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 49,
+        "source_id": "bfmtv",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 103,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 54,
+        "bodies_stored": 27,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 50,
+          "feed_rate": 0.9259259259259259,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 4,
+          "jsonld_rate": 0.07407407407407407,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 54,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 27,
+        "source_id": "cbs-news",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 54,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 12,
+        "bodies_stored": 6,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 6,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 6,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 12,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 6,
+        "source_id": "courrier-international",
+        "summary_coverage": {
+          "meta_description": 1,
+          "meta_description_rate": 0.08333333333333333,
+          "none": 1,
+          "none_rate": 0.08333333333333333,
+          "rss": 10,
+          "rss_rate": 0.8333333333333334
+        }
+      },
+      {
+        "articles_staged": 29,
+        "bodies_stored": 14,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 14,
+          "feed_rate": 0.4827586206896552,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 15,
+          "jsonld_rate": 0.5172413793103449,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 29,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 14,
+        "source_id": "der-spiegel",
+        "summary_coverage": {
+          "meta_description": 1,
+          "meta_description_rate": 0.034482758620689655,
+          "none": 1,
+          "none_rate": 0.034482758620689655,
+          "rss": 27,
+          "rss_rate": 0.9310344827586207
+        }
+      },
+      {
+        "articles_staged": 64,
+        "bodies_stored": 26,
+        "body_too_short": 1,
+        "body_too_short_rate": 0.037037037037037035,
+        "date_source_mix": {
+          "feed": 28,
+          "feed_rate": 0.4375,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 36,
+          "jsonld_rate": 0.5625,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 0.9769230769230769,
+        "extraction_success_rate": 0.9629629629629629,
+        "lang_checks": 65,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 27,
+        "source_id": "der-standard",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 64,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 39,
+        "bodies_stored": 16,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 17,
+          "feed_rate": 0.4358974358974359,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 22,
+          "html_meta_rate": 0.5641025641025641,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 39,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 16,
+        "source_id": "deutschlandfunk",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 39,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 60,
+        "bodies_stored": 29,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 29,
+          "feed_rate": 0.48333333333333334,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 12,
+          "html_meta_rate": 0.2,
+          "jsonld": 19,
+          "jsonld_rate": 0.31666666666666665,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 60,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 29,
+        "source_id": "die-welt",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 60,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 12,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 12,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 12,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "dna",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 12,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 23,
+        "bodies_stored": 10,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 10,
+          "feed_rate": 0.43478260869565216,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 1,
+          "html_meta_rate": 0.043478260869565216,
+          "jsonld": 12,
+          "jsonld_rate": 0.5217391304347826,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 23,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 10,
+        "source_id": "euronews-de",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 23,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 16,
+        "bodies_stored": 8,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 8,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 1,
+          "html_meta_rate": 0.0625,
+          "jsonld": 7,
+          "jsonld_rate": 0.4375,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 16,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 8,
+        "source_id": "euronews-en",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 16,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 16,
+        "bodies_stored": 8,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 8,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 1,
+          "html_meta_rate": 0.0625,
+          "jsonld": 7,
+          "jsonld_rate": 0.4375,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 16,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 8,
+        "source_id": "euronews-fr",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 16,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 37,
+        "bodies_stored": 15,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 15,
+          "feed_rate": 0.40540540540540543,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 8,
+          "html_meta_rate": 0.21621621621621623,
+          "jsonld": 14,
+          "jsonld_rate": 0.3783783783783784,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 37,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 15,
+        "source_id": "faz",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 37,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 13,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 13,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 13,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 0,
+        "source_id": "financial-times",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 13,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 5,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 5,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 5,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "france24-fr",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 5,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 22,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 22,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 22,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "franceinfo",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 22,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 5,
+        "bodies_stored": 2,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 2,
+          "feed_rate": 0.4,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 3,
+          "jsonld_rate": 0.6,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 5,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 2,
+        "source_id": "frandroid",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 5,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 4,
+        "bodies_stored": 2,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 2,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 2,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 4,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 2,
+        "source_id": "golem",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 4,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 30,
+        "bodies_stored": 11,
+        "body_too_short": 2,
+        "body_too_short_rate": 0.15384615384615385,
+        "date_source_mix": {
+          "feed": 15,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 15,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 0.8461538461538461,
+        "lang_checks": 31,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 13,
+        "source_id": "handelsblatt",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 30,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 10,
+        "bodies_stored": 5,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 5,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 5,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 10,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 5,
+        "source_id": "heise-online",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 10,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 9,
+        "bodies_stored": 4,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 4,
+          "feed_rate": 0.4444444444444444,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 5,
+          "jsonld_rate": 0.5555555555555556,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 9,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 4,
+        "source_id": "huffpost-fr",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 9,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 83,
+        "bodies_stored": 9,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 72,
+          "feed_rate": 0.8674698795180723,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 11,
+          "jsonld_rate": 0.13253012048192772,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 83,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 9,
+        "source_id": "independent",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 83,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 34,
+        "bodies_stored": 17,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 17,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 17,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 34,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 17,
+        "source_id": "irish-times",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 34,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 61,
+        "bodies_stored": 29,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 29,
+          "feed_rate": 0.47540983606557374,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 32,
+          "jsonld_rate": 0.5245901639344263,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 61,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 29,
+        "source_id": "la-depeche",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 61,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 15,
+        "bodies_stored": 7,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 7,
+          "feed_rate": 0.4666666666666667,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 8,
+          "jsonld_rate": 0.5333333333333333,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 15,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 7,
+        "source_id": "la-libre",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 15,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 36,
+        "bodies_stored": 17,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 17,
+          "feed_rate": 0.4722222222222222,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 19,
+          "jsonld_rate": 0.5277777777777778,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 36,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 17,
+        "source_id": "la-presse",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 36,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 4,
+        "bodies_stored": 2,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 2,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 2,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 4,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 2,
+        "source_id": "la-tribune",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 4,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 16,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 16,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 16,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "le-dauphine",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 16,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 49,
+        "bodies_stored": 22,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 23,
+          "feed_rate": 0.46938775510204084,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 26,
+          "jsonld_rate": 0.5306122448979592,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 49,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 22,
+        "source_id": "le-devoir",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 49,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 26,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 26,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 26,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "le-figaro",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 26,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 94,
+        "bodies_stored": 23,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 94,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 94,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en",
+          "fr"
+        ],
+        "pages_fetched": 23,
+        "source_id": "le-monde",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 94,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 48,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 0,
+          "feed_rate": 0.0,
+          "first_seen": 48,
+          "first_seen_rate": 1.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 48,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "le-parisien",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 48,
+          "none_rate": 1.0,
+          "rss": 0,
+          "rss_rate": 0.0
+        }
+      },
+      {
+        "articles_staged": 16,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 16,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 16,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "le-progres",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 16,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 31,
+        "bodies_stored": 13,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 13,
+          "feed_rate": 0.41935483870967744,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 18,
+          "jsonld_rate": 0.5806451612903226,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 31,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 13,
+        "source_id": "le-temps",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 31,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 10,
+        "bodies_stored": 5,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 5,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 5,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 10,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 5,
+        "source_id": "lexpress",
+        "summary_coverage": {
+          "meta_description": 5,
+          "meta_description_rate": 0.5,
+          "none": 5,
+          "none_rate": 0.5,
+          "rss": 0,
+          "rss_rate": 0.0
+        }
+      },
+      {
+        "articles_staged": 9,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 9,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 9,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "liberation",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 9,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 28,
+        "bodies_stored": 11,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 11,
+          "feed_rate": 0.39285714285714285,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 17,
+          "jsonld_rate": 0.6071428571428571,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 28,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 11,
+        "source_id": "mdr",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 28,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 2,
+        "bodies_stored": 1,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 1,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 1,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 2,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 1,
+        "source_id": "mediapart",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 2,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 16,
+        "bodies_stored": 8,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 8,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 8,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 16,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 8,
+        "source_id": "midi-libre",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 16,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 4,
+        "bodies_stored": 1,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 2,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 2,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 4,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 1,
+        "source_id": "next-ink",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 4,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 22,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 0,
+          "feed_rate": 0.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 22,
+          "jsonld_rate": 1.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": null,
+        "lang_checks": 22,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "nouvel-obs",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 22,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 7,
+        "bodies_stored": 2,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 2,
+          "feed_rate": 0.2857142857142857,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 5,
+          "jsonld_rate": 0.7142857142857143,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 7,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 2,
+        "source_id": "npr",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 7,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 91,
+        "bodies_stored": 34,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 45,
+          "feed_rate": 0.4945054945054945,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 46,
+          "jsonld_rate": 0.5054945054945055,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 91,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 34,
+        "source_id": "n-tv",
+        "summary_coverage": {
+          "meta_description": 1,
+          "meta_description_rate": 0.01098901098901099,
+          "none": 16,
+          "none_rate": 0.17582417582417584,
+          "rss": 74,
+          "rss_rate": 0.8131868131868132
+        }
+      },
+      {
+        "articles_staged": 9,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 9,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": null,
+        "lang_checks": 9,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 0,
+        "source_id": "nytimes",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 9,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 10,
+        "bodies_stored": 5,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 0,
+          "feed_rate": 0.0,
+          "first_seen": 5,
+          "first_seen_rate": 0.5,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 5,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 10,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 5,
+        "source_id": "orf-news",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 10,
+          "none_rate": 1.0,
+          "rss": 0,
+          "rss_rate": 0.0
+        }
+      },
+      {
+        "articles_staged": 10,
+        "bodies_stored": 4,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 4,
+          "feed_rate": 0.4,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 1,
+          "html_meta_rate": 0.1,
+          "jsonld": 5,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 10,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 4,
+        "source_id": "pbs-newshour",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 10,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 17,
+        "bodies_stored": 8,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 9,
+          "feed_rate": 0.5294117647058824,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 8,
+          "jsonld_rate": 0.47058823529411764,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 17,
+        "lang_disagreement": 2,
+        "lang_disagreement_rate": 0.11764705882352941,
+        "languages": [
+          "de",
+          "en"
+        ],
+        "pages_fetched": 8,
+        "source_id": "politico-eu",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 17,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 8,
+        "bodies_stored": 2,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 2,
+          "feed_rate": 0.25,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 6,
+          "jsonld_rate": 0.75,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 8,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 2,
+        "source_id": "radio-canada",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 8,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 2,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 0,
+          "feed_rate": 0.0,
+          "first_seen": 2,
+          "first_seen_rate": 1.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 2,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "reporterre",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 2,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 11,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 11,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 11,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "rfi",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 11,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 7,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 7,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 7,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 0,
+        "source_id": "sky-news",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 1,
+          "none_rate": 0.14285714285714285,
+          "rss": 6,
+          "rss_rate": 0.8571428571428571
+        }
+      },
+      {
+        "articles_staged": 5,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 5,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 5,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 0,
+        "source_id": "spektrum",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 5,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 25,
+        "bodies_stored": 11,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 25,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 25,
+        "lang_disagreement": 14,
+        "lang_disagreement_rate": 0.56,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 11,
+        "source_id": "srf-news",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 25,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 106,
+        "bodies_stored": 3,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 103,
+          "feed_rate": 0.9716981132075472,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 3,
+          "jsonld_rate": 0.02830188679245283,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 106,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 3,
+        "source_id": "stern",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 106,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 12,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 12,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": null,
+        "extraction_success_rate": null,
+        "lang_checks": 12,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "fr"
+        ],
+        "pages_fetched": 0,
+        "source_id": "sud-ouest",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 12,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 8,
+        "bodies_stored": 0,
+        "body_too_short": 0,
+        "body_too_short_rate": null,
+        "date_source_mix": {
+          "feed": 8,
+          "feed_rate": 1.0,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 0,
+          "jsonld_rate": 0.0,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": null,
+        "lang_checks": 8,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 0,
+        "source_id": "sueddeutsche-zeitung",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 8,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 19,
+        "bodies_stored": 7,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 7,
+          "feed_rate": 0.3684210526315789,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 12,
+          "jsonld_rate": 0.631578947368421,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 19,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 7,
+        "source_id": "tagesschau",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 19,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 108,
+        "bodies_stored": 53,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 53,
+          "feed_rate": 0.49074074074074076,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 55,
+          "jsonld_rate": 0.5092592592592593,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 108,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 53,
+        "source_id": "tagesspiegel",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 108,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 8,
+        "bodies_stored": 4,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 4,
+          "feed_rate": 0.5,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 4,
+          "jsonld_rate": 0.5,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 8,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 4,
+        "source_id": "taz",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 8,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 3,
+        "bodies_stored": 1,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 1,
+          "feed_rate": 0.3333333333333333,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 2,
+          "jsonld_rate": 0.6666666666666666,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 3,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 1,
+        "source_id": "techcrunch",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 3,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 52,
+        "bodies_stored": 15,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 15,
+          "feed_rate": 0.28846153846153844,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 37,
+          "jsonld_rate": 0.7115384615384616,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 52,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 15,
+        "source_id": "the-guardian",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 52,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 29,
+        "bodies_stored": 5,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 5,
+          "feed_rate": 0.1724137931034483,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 24,
+          "jsonld_rate": 0.8275862068965517,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 29,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 5,
+        "source_id": "the-verge",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 29,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 54,
+        "bodies_stored": 15,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 16,
+          "feed_rate": 0.2962962962962963,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 38,
+          "jsonld_rate": 0.7037037037037037,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 54,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "en"
+        ],
+        "pages_fetched": 15,
+        "source_id": "wired",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 54,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 14,
+        "bodies_stored": 5,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 5,
+          "feed_rate": 0.35714285714285715,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 0,
+          "html_meta_rate": 0.0,
+          "jsonld": 9,
+          "jsonld_rate": 0.6428571428571429,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 0,
+        "extraction_success_7d_median": 1.0,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 14,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 5,
+        "source_id": "wiwo",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 14,
+          "rss_rate": 1.0
+        }
+      },
+      {
+        "articles_staged": 17,
+        "bodies_stored": 7,
+        "body_too_short": 0,
+        "body_too_short_rate": 0.0,
+        "date_source_mix": {
+          "feed": 8,
+          "feed_rate": 0.47058823529411764,
+          "first_seen": 0,
+          "first_seen_rate": 0.0,
+          "html_meta": 3,
+          "html_meta_rate": 0.17647058823529413,
+          "jsonld": 6,
+          "jsonld_rate": 0.35294117647058826,
+          "warc_date": 0,
+          "warc_date_rate": 0.0
+        },
+        "degraded": false,
+        "degraded_reasons": [],
+        "empty_extractions": 48,
+        "extraction_success_7d_median": 0.97265625,
+        "extraction_success_rate": 1.0,
+        "lang_checks": 17,
+        "lang_disagreement": 0,
+        "lang_disagreement_rate": 0.0,
+        "languages": [
+          "de"
+        ],
+        "pages_fetched": 7,
+        "source_id": "zdf-heute",
+        "summary_coverage": {
+          "meta_description": 0,
+          "meta_description_rate": 0.0,
+          "none": 0,
+          "none_rate": 0.0,
+          "rss": 17,
+          "rss_rate": 1.0
+        }
+      }
+    ],
+    "queues": [
+      {
+        "delayed": 0,
+        "error": null,
+        "is_dlq": false,
+        "name": "nse-process",
+        "not_visible": 0,
+        "total": 0,
+        "visible": 0
+      },
+      {
+        "delayed": 0,
+        "error": null,
+        "is_dlq": true,
+        "name": "nse-process-dlq",
+        "not_visible": 0,
+        "total": 0,
+        "visible": 0
+      },
+      {
+        "delayed": 0,
+        "error": null,
+        "is_dlq": false,
+        "name": "nse-article-fetch",
+        "not_visible": 0,
+        "total": 0,
+        "visible": 0
+      },
+      {
+        "delayed": 0,
+        "error": null,
+        "is_dlq": true,
+        "name": "nse-article-fetch-dlq",
+        "not_visible": 0,
+        "total": 0,
+        "visible": 0
+      },
+      {
+        "delayed": 0,
+        "error": null,
+        "is_dlq": false,
+        "name": "nse-index-live",
+        "not_visible": 0,
+        "total": 0,
+        "visible": 0
+      },
+      {
+        "delayed": 0,
+        "error": null,
+        "is_dlq": true,
+        "name": "nse-index-live-dlq",
+        "not_visible": 0,
+        "total": 0,
+        "visible": 0
+      },
+      {
+        "delayed": 0,
+        "error": null,
+        "is_dlq": false,
+        "name": "nse-index-backfill",
+        "not_visible": 0,
+        "total": 0,
+        "visible": 0
+      },
+      {
+        "delayed": 0,
+        "error": null,
+        "is_dlq": true,
+        "name": "nse-index-backfill-dlq",
+        "not_visible": 0,
+        "total": 0,
+        "visible": 0
+      }
+    ],
+    "reasons": [
+      {
+        "outcome_kind": "filtered",
+        "reason_code": "robots_disallowed",
+        "total_count": 2398
+      },
+      {
+        "outcome_kind": "filtered",
+        "reason_code": "tdm_opt_out",
+        "total_count": 1129
+      },
+      {
+        "outcome_kind": "filtered",
+        "reason_code": "host_budget_exceeded",
+        "total_count": 654
+      },
+      {
+        "outcome_kind": "filtered",
+        "reason_code": "blocked",
+        "total_count": 59
+      },
+      {
+        "outcome_kind": "filtered",
+        "reason_code": "body_too_short",
+        "total_count": 18
+      },
+      {
+        "outcome_kind": "filtered",
+        "reason_code": "unsupported_language",
+        "total_count": 1
+      },
+      {
+        "outcome_kind": "invalid",
+        "reason_code": "absurd_date",
+        "total_count": 186
+      },
+      {
+        "outcome_kind": "invalid",
+        "reason_code": "empty_extraction",
+        "total_count": 162
+      },
+      {
+        "outcome_kind": "invalid",
+        "reason_code": "missing_title",
+        "total_count": 48
+      },
+      {
+        "outcome_kind": "invalid",
+        "reason_code": "unparsable_xml",
+        "total_count": 2
+      }
+    ],
+    "reconciliation": {
+      "hours": [
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T04:00:00Z",
+          "in_flight_count": 45,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 310,
+          "tieout": "T1",
+          "total_keys": 355
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T04:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 303,
+          "tieout": "T2",
+          "total_keys": 303
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T04:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 184,
+          "tieout": "T3",
+          "total_keys": 184
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T04:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 164,
+          "tieout": "T4",
+          "total_keys": 164
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T03:00:00Z",
+          "in_flight_count": 11,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 150,
+          "tieout": "T1",
+          "total_keys": 161
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T03:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 142,
+          "tieout": "T2",
+          "total_keys": 142
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T03:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 89,
+          "tieout": "T3",
+          "total_keys": 89
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T03:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 99,
+          "tieout": "T4",
+          "total_keys": 99
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T02:00:00Z",
+          "in_flight_count": 10,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 204,
+          "tieout": "T1",
+          "total_keys": 214
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T02:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 209,
+          "tieout": "T2",
+          "total_keys": 209
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T02:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 151,
+          "tieout": "T3",
+          "total_keys": 151
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T02:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 131,
+          "tieout": "T4",
+          "total_keys": 131
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T01:00:00Z",
+          "in_flight_count": 15,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 159,
+          "tieout": "T1",
+          "total_keys": 174
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T01:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 155,
+          "tieout": "T2",
+          "total_keys": 155
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T01:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 89,
+          "tieout": "T3",
+          "total_keys": 89
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T01:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 58,
+          "tieout": "T4",
+          "total_keys": 58
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 2,
+          "hour": "2026-12-01T00:00:00Z",
+          "in_flight_count": 14,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 171,
+          "tieout": "T1",
+          "total_keys": 187
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T00:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 172,
+          "tieout": "T2",
+          "total_keys": 172
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T00:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 105,
+          "tieout": "T3",
+          "total_keys": 105
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-12-01T00:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 70,
+          "tieout": "T4",
+          "total_keys": 70
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 28,
+          "hour": "2026-11-30T23:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": true,
+          "replayed_count": 0,
+          "terminal_count": 275,
+          "tieout": "T1",
+          "total_keys": 303
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T23:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 271,
+          "tieout": "T2",
+          "total_keys": 271
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T23:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 153,
+          "tieout": "T3",
+          "total_keys": 153
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T23:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 123,
+          "tieout": "T4",
+          "total_keys": 123
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 36,
+          "hour": "2026-11-30T22:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": true,
+          "replayed_count": 0,
+          "terminal_count": 240,
+          "tieout": "T1",
+          "total_keys": 276
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T22:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 250,
+          "tieout": "T2",
+          "total_keys": 250
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T22:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 149,
+          "tieout": "T3",
+          "total_keys": 149
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T22:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 143,
+          "tieout": "T4",
+          "total_keys": 143
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 36,
+          "hour": "2026-11-30T21:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": true,
+          "replayed_count": 0,
+          "terminal_count": 342,
+          "tieout": "T1",
+          "total_keys": 378
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T21:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 340,
+          "tieout": "T2",
+          "total_keys": 340
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T21:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 218,
+          "tieout": "T3",
+          "total_keys": 218
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T21:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 131,
+          "tieout": "T4",
+          "total_keys": 131
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 48,
+          "hour": "2026-11-30T20:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": true,
+          "replayed_count": 0,
+          "terminal_count": 377,
+          "tieout": "T1",
+          "total_keys": 425
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T20:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 401,
+          "tieout": "T2",
+          "total_keys": 401
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T20:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 229,
+          "tieout": "T3",
+          "total_keys": 229
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T20:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 165,
+          "tieout": "T4",
+          "total_keys": 165
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 50,
+          "hour": "2026-11-30T19:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": true,
+          "replayed_count": 0,
+          "terminal_count": 484,
+          "tieout": "T1",
+          "total_keys": 534
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T19:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 478,
+          "tieout": "T2",
+          "total_keys": 478
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T19:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 278,
+          "tieout": "T3",
+          "total_keys": 278
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T19:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 222,
+          "tieout": "T4",
+          "total_keys": 222
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 56,
+          "hour": "2026-11-30T18:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": true,
+          "replayed_count": 0,
+          "terminal_count": 559,
+          "tieout": "T1",
+          "total_keys": 615
+        },
+        {
+          "divergence_threshold": 5.94,
+          "divergent_count": 0,
+          "hour": "2026-11-30T18:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 1188,
+          "tieout": "T2",
+          "total_keys": 1188
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T18:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 949,
+          "tieout": "T3",
+          "total_keys": 949
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T18:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 286,
+          "tieout": "T4",
+          "total_keys": 286
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 69,
+          "hour": "2026-11-30T17:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": true,
+          "replayed_count": 0,
+          "terminal_count": 672,
+          "tieout": "T1",
+          "total_keys": 741
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T17:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 663,
+          "tieout": "T2",
+          "total_keys": 663
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T17:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 383,
+          "tieout": "T3",
+          "total_keys": 383
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T17:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 313,
+          "tieout": "T4",
+          "total_keys": 313
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 88,
+          "hour": "2026-11-30T16:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": true,
+          "replayed_count": 0,
+          "terminal_count": 778,
+          "tieout": "T1",
+          "total_keys": 866
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T16:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 785,
+          "tieout": "T2",
+          "total_keys": 785
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T16:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 455,
+          "tieout": "T3",
+          "total_keys": 455
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T16:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 390,
+          "tieout": "T4",
+          "total_keys": 390
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 70,
+          "hour": "2026-11-30T15:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": true,
+          "replayed_count": 0,
+          "terminal_count": 598,
+          "tieout": "T1",
+          "total_keys": 668
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T15:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 795,
+          "tieout": "T2",
+          "total_keys": 795
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T15:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 484,
+          "tieout": "T3",
+          "total_keys": 484
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T15:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 398,
+          "tieout": "T4",
+          "total_keys": 398
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T14:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T1",
+          "total_keys": 0
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T14:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 921,
+          "tieout": "T2",
+          "total_keys": 921
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T14:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 535,
+          "tieout": "T3",
+          "total_keys": 535
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T14:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 441,
+          "tieout": "T4",
+          "total_keys": 441
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T13:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T1",
+          "total_keys": 0
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T13:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 925,
+          "tieout": "T2",
+          "total_keys": 925
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T13:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 560,
+          "tieout": "T3",
+          "total_keys": 560
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T13:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 507,
+          "tieout": "T4",
+          "total_keys": 507
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T12:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T1",
+          "total_keys": 0
+        },
+        {
+          "divergence_threshold": 20.54,
+          "divergent_count": 0,
+          "hour": "2026-11-30T12:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 4108,
+          "tieout": "T2",
+          "total_keys": 4108
+        },
+        {
+          "divergence_threshold": 18.47,
+          "divergent_count": 0,
+          "hour": "2026-11-30T12:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 3694,
+          "tieout": "T3",
+          "total_keys": 3694
+        },
+        {
+          "divergence_threshold": 19.895,
+          "divergent_count": 0,
+          "hour": "2026-11-30T12:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 3979,
+          "tieout": "T4",
+          "total_keys": 3979
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T11:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T1",
+          "total_keys": 0
+        },
+        {
+          "divergence_threshold": 32.365,
+          "divergent_count": 0,
+          "hour": "2026-11-30T11:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 6473,
+          "tieout": "T2",
+          "total_keys": 6473
+        },
+        {
+          "divergence_threshold": 27.485,
+          "divergent_count": 0,
+          "hour": "2026-11-30T11:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 5497,
+          "tieout": "T3",
+          "total_keys": 5497
+        },
+        {
+          "divergence_threshold": 9.57,
+          "divergent_count": 0,
+          "hour": "2026-11-30T11:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 1914,
+          "tieout": "T4",
+          "total_keys": 1914
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T10:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T1",
+          "total_keys": 0
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T10:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 9,
+          "tieout": "T2",
+          "total_keys": 9
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T10:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 7,
+          "tieout": "T3",
+          "total_keys": 7
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T10:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T4",
+          "total_keys": 0
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T09:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T1",
+          "total_keys": 0
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T09:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 10,
+          "tieout": "T2",
+          "total_keys": 10
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T09:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 9,
+          "tieout": "T3",
+          "total_keys": 9
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T09:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T4",
+          "total_keys": 0
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T08:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T1",
+          "total_keys": 0
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T08:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 9,
+          "tieout": "T2",
+          "total_keys": 9
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T08:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 8,
+          "tieout": "T3",
+          "total_keys": 8
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T08:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T4",
+          "total_keys": 0
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T07:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T1",
+          "total_keys": 0
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T07:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 2,
+          "tieout": "T2",
+          "total_keys": 2
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T07:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 2,
+          "tieout": "T3",
+          "total_keys": 2
+        },
+        {
+          "divergence_threshold": 5.0,
+          "divergent_count": 0,
+          "hour": "2026-11-30T07:00:00Z",
+          "in_flight_count": 0,
+          "recon_divergence": false,
+          "replayed_count": 0,
+          "terminal_count": 0,
+          "tieout": "T4",
+          "total_keys": 0
+        }
+      ],
+      "recon_divergence": true
+    },
+    "volumes": {
+      "by_lang": {
+        "de": 4465,
+        "en": 2251,
+        "fr": 3883
+      },
+      "by_path": {
+        "backfill": 551,
+        "live": 10048
+      },
+      "by_path_and_lang": [
+        {
+          "count": 229,
+          "ingest_path": "backfill",
+          "lang": "de"
+        },
+        {
+          "count": 322,
+          "ingest_path": "backfill",
+          "lang": "en"
+        },
+        {
+          "count": 4236,
+          "ingest_path": "live",
+          "lang": "de"
+        },
+        {
+          "count": 1929,
+          "ingest_path": "live",
+          "lang": "en"
+        },
+        {
+          "count": 3883,
+          "ingest_path": "live",
+          "lang": "fr"
+        }
+      ],
+      "total_articles": 10599
+    }
+  },
+  "v1_stats_last_hour_freshness": {
+    "discovery_lag_p50_seconds": 357.937328,
+    "discovery_lag_p95_seconds": 79168.72956074998,
+    "pipeline_lag_p50_seconds": 4.574477,
+    "pipeline_lag_p95_seconds": 8.866866149999998,
+    "pipeline_target_seconds": 120,
+    "sample_size": 352,
+    "slo_target_seconds": 900
+  }
+}

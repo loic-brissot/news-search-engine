@@ -1,10 +1,26 @@
 # News Search Engine
 
-**A production-grade, agent-ready multilingual news search engine (`en` / `fr` / `de`) built on an idempotent, lakehouse-backed data pipeline — for <= $20/week on AWS.**
+A search engine over live and backfilled news, built for AI agents with a light web UI on top. Most of the work is in the data pipeline behind it: polite collection of news articles, stable article identity, a single commit point for every write, hourly reconciliation between layers, and an Apache Iceberg lake from which the search index can be rebuilt.
 
-Designed for AI agents and human researchers who need fresh, verifiable news results with strict copyright/TDM hygiene, deterministic article identity, and full layer-to-layer auditability. Live RSS/Atom collection across **79 curated publishers (165 feeds)** plus resumable **Common Crawl `CC-NEWS`** backfill feed a single-commit-point S3 staging layer, an Iceberg silver lakehouse, and a disposable Postgres + `pgvector` hybrid retrieval index served over public HTTPS.
+It currently collects 165 RSS/Atom feeds from 79 publishers, plus a one-off Common Crawl `CC-NEWS` backfill, and runs on one `t4g.medium` EC2 instance with managed S3, SQS, Glue, and CloudFront. The budget target is under $20/week; the on-demand list-price estimate is about $10.80/week.
 
-> **Status:** **M0–M5 complete (`v5.0.0`)** — Tier 1 data platform + public CloudFront HTTPS ingress, origin-locked EC2, per-key rate limiting, and SSM-only credential management.
+## Reading guide
+
+For a 20-minute review, read in this order:
+
+1. [Architecture summary](docs/architecture.md#summary): general architecture and target envelope.
+2. [Architecture §4.1](docs/architecture.md#41-contract-artefacts): how the data model and commit state machine prevent worker drift.
+3. [Architecture §5.1](docs/architecture.md#51-reconciliation): how each layer is checked against the previous one.
+4. [Architecture §10](docs/architecture.md#10-known-gaps-and-lessons): what does not work yet, and what I would change.
+5. [Decision log](docs/decision-log.md): the design questions and rejected alternatives.
+
+## Agentic development process
+
+1. Initial architecture design through a structured prompt and Q&A with an agent.
+2. Several rounds of adversarial review with separate agents to pressure-test failure modes and cut scope.
+3. Implementation planning with an agent, breaking the work into milestones and tasks in [`backlog/`](backlog/) using `MrLesk/Backlog.md`.
+4. For each milestone a supervisor agent delegates tasks sequentially to sub-agents. Sequential execution is slower than parallelising but cheaper (no coordination overhead, no merge conflicts to resolve).
+5. Between milestones I run live verification and inspect the data to check that the system stays on track. Feature branches and tagged releases allow review while the next milestone is in progress.
 
 ## Architecture
 
@@ -29,28 +45,20 @@ flowchart LR
   OP(["Operator (AWS MFA + SSM)"]) -. "make admin / rotate" .-> API
 ```
 
-All workers, Postgres, and FastAPI run as Docker Compose services on a single `t4g.medium` EC2 instance in `eu-west-1`, backed by managed S3, SQS + DLQs, AWS Glue, SSM Parameter Store, CloudWatch, and CloudFront.
+The workers, PostgreSQL, and FastAPI run as Docker Compose services on the EC2 instance in `eu-west-1`.
 
----
+## Using the Search Engine: API and GUI
 
-## Live Public Demo Quickstart
-
-External evaluators and agents access the service exclusively over **CloudFront HTTPS** (`https://<distribution>.cloudfront.net`).
-
-### 1. API Quickstart (AI Agents / `curl`)
-
-Obtain the live endpoint URL (or use the URL shared with you) and query with a Bearer API key issued by the operator via `make admin`:
+### API
+The service is reachable over CloudFront HTTPS. The operator prints the URL with `make public-url` and issues API keys with `make admin` ([runbook](docs/runbooks/public-sharing.md)).
 
 ```bash
-export PUBLIC_URL="$(make public-url)"   # live: https://<distribution>.cloudfront.net
-export API_KEY="<your-nse-api-key>"
+export PUBLIC_URL="<shared URL, or: make public-url>"
+export API_KEY="<your nse_ API key>"
 
-# Hybrid FTS + dense e5-small search (en / fr / de)
 curl -fsS -H "Authorization: Bearer ${API_KEY}" \
   "${PUBLIC_URL}/v1/search?q=european+economy&lang=en&limit=3"
 ```
-
-Sample response (`GET /v1/search` never echoes raw query text and never returns full article bodies):
 
 ```json
 {
@@ -70,85 +78,101 @@ Sample response (`GET /v1/search` never echoes raw query text and never returns 
   ],
   "total_candidates": 42,
   "limit": 3,
-  "next_cursor": "eyJzIjogMC4wMzE4NDIsICJpZCI6ICJhMWIyYzNkNGU1ZjY3ODkwIn0="
+  "next_cursor": "eyJ2IjoxLCJvZmZzZXQiOjMsInJlZl90cyI6MTc2NDUxMjUyMC4wLCJoIjoiYTFiMmMzZDRlNWY2Nzg5MCJ9"
 }
 ```
 
-Inspect pipeline health, corpus counts, and reconciliation status:
+Results never include article body text, because of the press publishers' right ([architecture D4](docs/architecture.md#d4-legal-posture-france-and-eu-not-legal-advice)). An agent that needs the full text must follow `url`.
 
-```bash
-curl -fsS -H "Authorization: Bearer ${API_KEY}" \
-  "${PUBLIC_URL}/v1/stats"
-```
+Endpoints (all `/v1/*` routes require `Authorization: Bearer <key>` and enforce per-key rate limits returning `429` with `Retry-After`):
 
-### 2. Web UI Quickstart
+- `GET /v1/search`: hybrid search (`q`, `lang`, `source`, `from`, `to`, `sort=relevance|date`, `recency_bias`, `limit` 1–50, `cursor`, `debug=true` for RRF/recency/prior score breakdown).
+- `GET /v1/articles/{id}`: fetch metadata for one `article_id`.
+- `GET /v1/stats`: freshness, volumes, queue depths, lake health, and reconciliation status.
+- `GET /healthz`: unauthenticated liveness check and version.
 
-1. Open `${PUBLIC_URL}/` in a browser (printed by `make public-url`).
-2. Sign in with the HTTP Basic auth credentials (`make ui-credentials` for the operator).
-3. Search across `en`, `fr`, and `de` with language/source/date-range filters, relevance or date sorting, `debug=true` score breakdowns (RRF, recency decay, source prior), and collapsed exact wire-copy duplicates.
+### GUI
+The web UI is at `${PUBLIC_URL}/` behind HTTP Basic auth (`make ui-credentials`). It supports language, source, and date filters, sorting by relevance or date, and expanding collapsed wire copies.
 
-> **Local development:** Run `make up && make dev` to start Postgres + pgvector, moto S3/SQS, a local Iceberg catalog, all workers, and the API/UI at `http://localhost:8000` with no AWS account required.
+### Local
+To run everything locally without an AWS account: `make up && make dev`. This starts PostgreSQL + `pgvector`, `moto` for S3/SQS, a local Iceberg catalog, all workers, and the API/UI on `http://localhost:8000`.
 
----
+## Design invariants
 
-## Core Data-Engineering Pillars
-
-Every architectural invariant is enforced in code under `src/nse/`:
-
-| Pillar | What it guarantees | Key modules |
+| Invariant | How it holds | Code |
 |---|---|---|
-| **Immutable `article_id` & URL aliases** | Deterministic ID from first-seen normalized URL; redirects and `rel=canonical` updates append to `url_aliases`, collide/merge cleanly via tombstones, and freeze `published_day` at first sight. | [`urls/normalize.py`](src/nse/urls/normalize.py), [`urls/identity.py`](src/nse/urls/identity.py), [`staging/merge.py`](src/nse/staging/merge.py) |
-| **Single S3 staging commit point** | Postgres `ops.staged_log` intent state machine (`intended` -> S3 write-once `PUT` with `If-None-Match: *` -> `written`), plus stale-intent & Phase 2 outbox sweepers. No transaction is held across S3 I/O. | [`staging/commit.py`](src/nse/staging/commit.py), [`staging/sweeper.py`](src/nse/staging/sweeper.py), [`staging/phase2_outbox.py`](src/nse/staging/phase2_outbox.py) |
-| **Filtered / Quarantine / DLQ routing** | Expected drops increment counters (`ops.quality_counts`, `ops.reason_counts`), schema/extraction failures land in S3 quarantine with typed reason codes, and only transient/poison failures go to SQS DLQs. | [`validation/validators.py`](src/nse/validation/validators.py), [`validation/routing.py`](src/nse/validation/routing.py), [`contracts/reasons.py`](src/nse/contracts/reasons.py), [`admin/quarantine.py`](src/nse/admin/quarantine.py), [`admin/dlq.py`](src/nse/admin/dlq.py) |
-| **T1–T4 reconciliation & auto-replay** | Hourly tie-outs compare emitted items, staged snapshots, indexed rows, and Iceberg lake rows (`ops.tieout_results`). T2 serving gaps trigger automatic replay; lake crash-replays are idempotent. | [`reconciliation/logs.py`](src/nse/reconciliation/logs.py), [`reconciliation/tieouts.py`](src/nse/reconciliation/tieouts.py), [`admin/lake.py`](src/nse/admin/lake.py) |
-| **Iceberg silver lakehouse** | Hourly commits of closed staging hours store per-table `nse.staging_watermark` snapshots inside Iceberg metadata (`articles`, `article_bodies`, `url_aliases`), with `lake_gap` protection and daily compaction + `VACUUM`. | [`lake/committer.py`](src/nse/lake/committer.py), [`lake/tables.py`](src/nse/lake/tables.py), [`lake/maintenance.py`](src/nse/lake/maintenance.py) |
-| **30-day body TTL, takedown & rebuild** | Full text is retained internally for 30 days only (never returned in API responses); weekly partition drops purge expired data; `nse-admin takedown` tombstones across `serve` + `silver` + S3; `serve.articles` is rebuildable from `silver`. | [`db/retention.py`](src/nse/db/retention.py), [`db/partitions.py`](src/nse/db/partitions.py), [`db/blocklist.py`](src/nse/db/blocklist.py), [`admin/takedown.py`](src/nse/admin/takedown.py), [`admin/rebuild.py`](src/nse/admin/rebuild.py) |
-| **Polite collection & hybrid retrieval** | Atomic Postgres host-slot spacing (`max(Crawl-delay, 5s)`), `robots.txt` + TDM opt-out checks, local ONNX int8 `multilingual-e5-small` + Postgres FTS fused with RRF (`k=60`), and exact `content_hash` duplicate collapse. | [`politeness/`](src/nse/politeness/), [`embeddings/e5.py`](src/nse/embeddings/e5.py), [`api/search.py`](src/nse/api/search.py), [`workers/indexer.py`](src/nse/workers/indexer.py) |
+| An article keeps one `article_id` for life | The ID is the hash of the first normalized URL seen. Redirects and `rel=canonical` become aliases. Collisions merge through tombstones. | [`urls/identity.py`](src/nse/urls/identity.py), [`staging/merge.py`](src/nse/staging/merge.py) |
+| Every write goes through one commit point | A Postgres intent (`intended`) is committed before a write-once S3 `PUT`, then marked `written`. A sweeper resolves crashes between the two. No transaction is held across S3 I/O. | [`staging/commit.py`](src/nse/staging/commit.py), [`staging/sweeper.py`](src/nse/staging/sweeper.py) |
+| Every input ends in a known state | Expected drops are counted, invalid inputs go to S3 quarantine with a reason code, and only transient failures go to a DLQ. | [`validation/routing.py`](src/nse/validation/routing.py), [`contracts/reasons.py`](src/nse/contracts/reasons.py) |
+| Layers agree with each other | Hourly tie-outs compare emitted, staged, indexed, and lake rows per key. Serving gaps replay automatically. | [`reconciliation/tieouts.py`](src/nse/reconciliation/tieouts.py) |
+| The lake never skips or duplicates an hour | Each Iceberg table stores its own staging watermark in snapshot metadata. An expired, uncommitted hour raises `lake_gap`. | [`lake/committer.py`](src/nse/lake/committer.py) |
+| The search index is disposable | `serve.articles` can be rebuilt from silver. API keys live in `ctl`, so a rebuild does not drop them. | [`admin/rebuild.py`](src/nse/admin/rebuild.py) |
+| Content can be removed everywhere | Takedown by URL or host deletes from Postgres, Iceberg, and every S3 prefix, and blocks replays. Article bodies expire after 30 days. | [`admin/takedown.py`](src/nse/admin/takedown.py), [`db/retention.py`](src/nse/db/retention.py) |
 
----
+Retrieval is hybrid: PostgreSQL full-text search and `multilingual-e5-small` embeddings (local ONNX int8), fused with RRF (`k=60`), then weighted by recency and a per-publisher prior. Exact wire copies (same body hash) collapse into one result.
 
-## Measured Results (Live AWS Deployment)
+## Measured results
 
-Measured on the live `eu-west-1` `t4g.medium` deployment at M4/M5 verification (`v4.0.0` / `v5.0.0`):
-
-| Metric | Measured on AWS | Tier 1 Target / SLO | Notes |
+| Metric | Target | At `v5.0.0` release (2026-11-30) | Latest (2026-12-01 06:35 UTC) |
 |---|---|---|---|
-| **Indexed articles (`en` / `fr` / `de`)** | **8,771** (`de`: 3,889 · `fr`: 3,154 · `en`: 1,728) | 50k–100k over full week | 8,220 live RSS + 551 from 1-day `CC-NEWS` backfill (8/8 WARCs `done`, 331,727 records scanned, 681 matched, 610 staged) |
-| **Search latency (cache miss)** | **p50 = 344.72 ms · p95 = 397.90 ms** | p95 < 1,000 ms | Hybrid FTS + `halfvec(384)` HNSW + RRF |
-| **Search latency (cache hit)** | **p50 = 22.13 ms · p95 = 34.36 ms** | p95 < 50 ms | In-process 2-min result TTL + 24-h query-embedding cache |
-| **Freshness (`pipeline_lag_p95`)** | **9.3 s** | < 2 min (E2E < 15 min) | Adaptive 2–10 min RSS polling + S3 event -> SQS -> indexer |
-| **Reconciliation & smoke** | **T1–T4 green · DLQs empty** | Zero unrecovered divergence | Verified by `make smoke` over CloudFront HTTPS |
-| **Weekly AWS cost** | **$0.00 WTD** (Free Tier) | <= $20.00 / week | Enforced by AWS Budget alert + single `t4g.medium` footprint |
+| Indexed articles | 50k–100k after one week | 8,771 | 10,599 (10,048 live, 551 backfill) |
+| New live articles, steady state | 5–15k/day | — | ~5.6k/day |
+| Live articles with body text | — | — | 71% (7,186 of 10,055) |
+| Search latency, cache miss | p95 < 1 s | p50 345 ms, p95 398 ms | p50 98 ms, p95 316 ms |
+| Search latency, cache hit | p95 < 50 ms | p50 22 ms, p95 34 ms | p50 20 ms, p95 24 ms |
+| Pipeline lag, last hour | p95 < 2 min | p95 9.3 s | p50 4.6 s, p95 8.9 s |
+| Pipeline lag, last 24 hours | p95 < 2 min | — | **p50 124 s, p95 1,304 s** (go-live backlog) |
+| Reconciliation T1–T4 | no unresolved divergence | green | **T1 divergent every evaluated hour**, T2–T4 green |
+| DLQs | empty | empty | empty |
+| AWS spend | ≤ $20/week | $0.00 | $0.97 week-to-date, $3.41 projected for 7 days |
 
----
+The latest column comes from [`/v1/stats`](docs/evidence/stats-2026-12-01T0635Z.json), Postgres queries on the node, and `make cost`. Latency is server-side: 40 distinct queries, each sent twice, from the node to the local API. The release column comes from `make smoke` and the M4/M5 verification tasks; its pipeline lag covers only the last hour. Spend is account-level, because the `project` cost-allocation tag is not active in AWS Billing yet. The unsubsidized run rate is about $10.80/week ([cost model](docs/architecture.md#8-cost-model)).
 
-## Security Boundary & Credential Hygiene
+## Known issues
 
-- **Public HTTPS only**: External traffic enters solely via CloudFront (`*.cloudfront.net`). Direct HTTP requests to the EC2 origin on port `8000` are blocked at two layers: the EC2 security group accepts ingress only from the AWS CloudFront origin-facing managed prefix list, and FastAPI rejects any request missing a constant-time-verified `X-Origin-Verify` header (`HTTP 403`).
-- **Rate limiting & zero query retention**: Per-API-key (and per-client-IP fallback for UI/`/healthz`) token-bucket rate limiting returns `HTTP 429` with `Retry-After`. Raw query strings and full Bearer tokens are never logged.
-- **No public credential surface**: There are no HTTP endpoints for creating, listing, rotating, or revoking API keys or UI passwords. All credential management requires AWS MFA (`news-search-engine-mfa`) + SSM:
-  - `make admin ARGS="apikey create --owner <name>"` / `apikey revoke`
-  - `make ui-credentials` / `make rotate-ui-credentials`
-- Full operational procedures: [`docs/runbooks/public-sharing.md`](docs/runbooks/public-sharing.md).
+- **Bursts drain slowly.** At go-live, the first feed polls emitted 5,882 items between 11:00 and 13:00 UTC on 2026-11-30. Indexing them took a p95 of 24 to 44 minutes. Every hour since then has a p95 of 22 s or less. The 24-hour p95 in `/v1/stats` stays above target until the burst leaves the window. Any similar burst, such as a new publisher or a restart after an outage, will break the 2-minute target again.
+- **T1 intake divergence.** Since the T1 logs went live at 15:00 UTC on 2026-11-30, 9–13% of emitted keys in every hour stay in flight and then count as divergent after 6 hours. T2–T4 are green and the DLQs are empty. The steady rate points to a gap in how T1 matches keys rather than to lost data, but this is not confirmed. T1 has no automatic replay, and the [runbook](docs/runbooks/t1-reconciliation-remediation.md) still requires building SQS messages by hand.
+- **Volume is at the low end of the envelope.** Steady-state intake is about 5.6k new articles per day. With the go-live backlog, one week reaches about 45k, below the 50k target.
+- **Backfill yield is low.** Eight `CC-NEWS` WARCs (331,727 records) produced 610 staged articles and no French articles. The design estimate was 10–25k. `CC-NEWS` covers the seed publishers poorly, so backfill cannot fill the volume gap.
+- **29% of live articles have no body text.** 26% are searchable on title and RSS summary only, and 3% on title only. Page fetches were refused 2,398 times by `robots.txt`, 1,129 times by TDM opt-out, and 654 times by the per-host budget.
+- **Lake lag in `/v1/stats` is stale.** `articles_watermark_lag_hours` is refreshed only by the daily 03:05 UTC maintenance job. T3 tie-outs show the lake committing every hour.
+- **Ranking quality is not measured on live data.** The golden-query suite (32 queries over 53 synthetic articles) catches regressions but does not measure relevance.
 
----
+Details and planned fixes are in [architecture §10](docs/architecture.md#10-known-gaps-and-lessons).
 
-## Architectural Evolution Path
+## What I left out
 
-| Tier | Scope | Status | Documentation |
-|---|---|---|---|
-| **Tier 1 (Built)** | Curated RSS + 1–2d `CC-NEWS` backfill, single `t4g.medium` Compose runtime, S3 staging commit point, Iceberg silver, Postgres FTS + `pgvector`, CloudFront HTTPS | **Built (`v5.0.0`)** | [`docs/architecture.md`](docs/architecture.md) |
-| **Tier 2 (Next Steps)** | `us-east-1` Fargate Spot backfill, 7–30d `CC-NEWS`, ParadeDB BM25, cosine near-duplicate grouping + syndication boost, cross-encoder rerank, Cognito/WAF, MCP server | **Trigger-gated** | [`docs/architecture-next-steps.md`](docs/architecture-next-steps.md) |
-| **Tier 3 (Production Scale)** | Custom crawler and frontier, licensed wires (AFP/Reuters), Kafka (MSK), Flink streaming Iceberg writers, Vespa/sharded OpenSearch, GPU embedding inference | **Reference design** | [`docs/architecture-production.md`](docs/architecture-production.md) |
+I put the depth in the data pipeline, because that is the role this targets. These were left out on purpose:
 
-Additional references: [`docs/decision-log.md`](docs/decision-log.md) · [`docs/brief.md`](docs/brief.md) · [`docs/runbooks/`](docs/runbooks/) · [`CHANGELOG.md`](CHANGELOG.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Query understanding.** No date parsing ("yesterday"), entity recognition, spelling correction, or LLM query rewriting. Agents pass `lang`, `source`, `from`, and `to` as explicit parameters; LLM rewriting was rejected for latency and cost ([decision log](docs/decision-log.md#rejected-alternatives)).
+- **Advanced ranking.** Tier 1 stops at hybrid Postgres FTS + `e5-small` RRF weighted by recency decay and source prior. BM25, cross-encoder reranking, and learned ranking are deferred with triggers in [next steps](docs/architecture-next-steps.md#d12-retrieval-and-ranking).
+- **Near-duplicates and stories.** Only exact wire copies collapse. Rewritten versions of the same wire story still appear as separate results.
+- **Content I cannot legally return or fetch.** No body text in responses, no paywalled pages, no JavaScript rendering.
+- **An MCP server.** Agents use the REST API.
+- **Production operations.** One node, one environment, one IAM role for all containers, no high availability.
+- **Usage data.** Queries are never stored. That protects users, but it also means ranking cannot learn from usage.
 
----
+## Security
 
-## Project Structure
+- Public traffic enters only through CloudFront. The EC2 security group accepts port `8000` only from the CloudFront origin-facing prefix list, and FastAPI returns `403` when the `X-Origin-Verify` header is missing or wrong.
+- The CloudFront-to-EC2 hop is plain HTTP. Bearer tokens and Basic auth credentials cross that hop unencrypted. Origin TLS or a CloudFront VPC origin is listed as a [next step](docs/architecture-next-steps.md#d17-ui-and-access).
+- Per-key and per-IP token buckets return `429` with `Retry-After`. Raw query strings and full tokens are never logged.
+- No HTTP route manages credentials. API keys and UI passwords are created, rotated, and revoked over SSM with an MFA AWS session (`make admin`, `make rotate-ui-credentials`). See [`docs/runbooks/public-sharing.md`](docs/runbooks/public-sharing.md).
+
+## Scaling path
+
+| Tier | Scope | Document |
+|---|---|---|
+| Tier 1 (built) | Curated RSS, 1–2 days of `CC-NEWS`, one Compose node, Iceberg silver, Postgres FTS + `pgvector` | [`docs/architecture.md`](docs/architecture.md) |
+| Tier 2 (next, each item has a trigger) | Backfill workers in `us-east-1`, BM25, near-duplicate grouping, reranking, MCP server, managed auth | [`docs/architecture-next-steps.md`](docs/architecture-next-steps.md) |
+| Tier 3 (reference only) | Own crawler and frontier, licensed wires, Kafka, streaming Iceberg writers, Vespa or sharded OpenSearch | [`docs/architecture-production.md`](docs/architecture-production.md) |
+
+Also: [`docs/decision-log.md`](docs/decision-log.md), [`docs/runbooks/`](docs/runbooks/), [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Project structure
 
 ```text
-docs/       architecture (Tier 1, next steps, production), decision log, brief, runbooks
+docs/       architecture (Tier 1, next steps, production), decision log, runbooks
 infra/      Terraform (bootstrap, envs/dev, CloudFront, S3/SQS/Glue, EC2/IAM/Budgets)
 deploy/     Docker Compose definitions (dev, prod, local stack) and entrypoints
 seeds/      curated publisher, RSS/Atom feed, and language analyzer configs
