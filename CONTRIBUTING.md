@@ -2,14 +2,14 @@
 
 All trade-offs and design questions are documented in the [`decision log`](docs/decision-log.md). The architecture documentation is split into 3 tiers: [`architecture`](docs/architecture.md) (Tier 1), [`next steps`](docs/architecture-next-steps.md) (Tier 2), and [`production candidates`](docs/architecture-production.md) (Tier 3). Operational procedures live in [`docs/runbooks/`](docs/runbooks/).
 
-# Roadmap and Task Tracking
+## Roadmap and Task Tracking
 
 Backlog tasks and milestones live in [`backlog/`](backlog/) using [Backlog.md](https://github.com/MrLesk/Backlog.md).
 
 - Run `backlog task list` to list prioritized tasks and milestones.
 - Include the task ID (for example `TASK-1`) in your branch name, PR title, or PR description when applicable.
 
-# Prerequisites
+## Prerequisites
 
 | Tool | Version | Install |
 |---|---|---|
@@ -30,7 +30,7 @@ make dev       # all Compose services (workers + API + UI on http://localhost:80
 make down      # stop the local stack and dev services (resets local volumes and Iceberg catalog)
 ```
 
-# Branching and Pull Request Workflow
+## Branching and Pull Request Workflow
 
 1. **Always branch off `main`** — never commit or push directly to `main`.
    - Use short branch names with a type prefix:
@@ -51,11 +51,11 @@ make down      # stop the local stack and dev services (resets local volumes and
    - Screenshots for UI changes.
 4. **Merge strategy** — squash-merge PRs into `main` once CI passes and review completes, then delete the feature branch.
 
-# Testing Protocol
+## Testing Protocol
 
 All PRs must pass the applicable suites. GitHub Actions CI runs levels 1–4 on every PR.
 
-## 1. Static checks (required on every change)
+### 1. Static checks (required on every change)
 
 ```bash
 make lint
@@ -65,7 +65,7 @@ make lint
 - Terraform: `terraform fmt -check`, `terraform validate`, `tflint`, and `trivy config infra/`.
 - `scripts/check_tags.py`: verifies every taggable resource in the plan carries `project = news-search-engine`.
 
-## 2. Unit tests (required on every code change)
+### 2. Unit tests (required on every code change)
 
 ```bash
 make test
@@ -74,7 +74,7 @@ make test
 Runs `pytest tests/unit` with network access disabled (`pytest-socket`).
 
 - Recorded fixtures in `tests/fixtures/` test feed and WARC parsers (including non-`response` records, gzip `Content-Encoding`, and `windows-1252` / mislabelled `ISO-8859-1` pages).
-- **Golden extraction fixtures**: each publisher template has a directory `tests/fixtures/extraction/<source_id>/` holding an HTML page and expected title, date, language, and body bounds ([data quality](docs/architecture.md#52-language-identification-and-extraction-quality)). Update both the fixture and the extractor in the same PR when a publisher changes its HTML template.
+- **Golden extraction fixtures**: a covered publisher has a directory `tests/fixtures/extraction/<source_id>/` holding an HTML page and expected title, date, language, and body bounds ([data quality](docs/architecture.md#52-language-identification-and-extraction-quality)). 12 of the 79 publishers are covered. Update both the fixture and the extractor in the same PR when a publisher changes its HTML template, and add a fixture when you fix extraction for an uncovered publisher.
 - Language identification tests cover fallback rules (low confidence → declared language, short text → seed language, disagreement counting).
 - URL normalization (tracking parameters, ports, fragments) and identity rules (alias hit, alias miss, collision survivor choice) use table-driven tests.
 - [Merge rules](docs/architecture.md#43-merge-rules) test every field, including keeping RSS summaries intact and freezing `published_day`.
@@ -82,7 +82,7 @@ Runs `pytest tests/unit` with network access disabled (`pytest-socket`).
 - Unit tests cover politeness rules (`robots.txt`, TDM opt-out, host slot claim, deferral cap, circuit breaker) and adaptive feed polling intervals.
 - Every bug fix includes a regression test that fails without the fix.
 
-## 3. Contract tests (required for `data/` changes)
+### 3. Contract tests (required for `data/` changes)
 
 ```bash
 make test-contracts
@@ -92,7 +92,7 @@ make test-contracts
 - Run `make generate-schemas` after editing a contract model. The test fails if any file under `schemas/` drifts.
 - Schema changes must stay additive and nullable. The test compares against `schemas/released/`. Breaking changes require a new table version and a replay plan.
 
-## 4. Integration tests (required for pipeline, indexer, lake, or API changes)
+### 4. Integration tests (required for pipeline, indexer, lake, or API changes)
 
 ```bash
 make test-integration
@@ -112,7 +112,7 @@ Runs against the local stack (`make up`): Postgres + `pgvector`, `moto` server f
 - **Retention**: dropping expired partitions in Postgres and Iceberg.
 - **Takedown**: deleting by host removes data across Postgres, Iceberg, bronze, staging, and quarantine, and a bronze replay filters the item as `blocked`.
 
-## 5. Ranking regression (required for retrieval, ranking, grouping, or embedding changes)
+### 5. Ranking regression (required for retrieval, ranking, grouping, or embedding changes)
 
 ```bash
 make test-ranking
@@ -120,7 +120,7 @@ make test-ranking
 
 Runs the golden queries in `tests/ranking/golden.yaml` (`en`, `fr`, `de`, including cross-language queries) against a fixture corpus. It reports recall@10 and nDCG@10 and fails if a required result drops out of the top 10 or if two articles sharing a `content_hash` both appear in the top 10.
 
-## 6. Infrastructure changes (required for `infra/`)
+### 6. Infrastructure changes (required for `infra/`)
 
 ```bash
 make tf-plan
@@ -130,7 +130,7 @@ make tf-plan
 - Call out any **replace or destroy** action on stateful resources (S3 buckets, Glue tables, EC2 instance, or EBS volume) explicitly in the PR description.
 - Check the cost impact of any new always-on resource against the $20/week budget ([cost model](docs/architecture.md#8-cost-model)).
 
-## 7. Post-deploy smoke test (required after every deploy)
+### 7. Post-deploy smoke test (required after every deploy)
 
 ```bash
 make smoke
@@ -138,7 +138,7 @@ make smoke
 
 Checks `/healthz`, authenticated `/v1/search`, the Basic-auth UI, `/v1/stats` freshness below the SLO, Compose service health, live queue ages under 15 minutes, empty DLQs, public CloudFront HTTPS endpoints, and direct EC2 origin blocking.
 
-# Infrastructure Setup
+## Infrastructure Setup
 
 Terraform lives in `infra/` under a single region (`eu-west-1`). Provider `default_tags` tag every resource with `project = news-search-engine`. The runtime runs Docker Compose (`deploy/compose.yaml`) on one EC2 node alongside managed S3, SQS, Glue, SSM, CloudWatch, and CloudFront.
 
@@ -171,7 +171,7 @@ Day-to-day commands:
 
 Admin operations (API key create/revoke, DLQ redrive, quarantine replay, lake replay, takedown, `serve` rebuild, and `ctl` restore) run via `nse-admin` over SSM Session Manager (`make admin`). SSH is disabled. See [`docs/runbooks/`](docs/runbooks/).
 
-# Versioning and Releases
+## Versioning and Releases
 
 The project uses milestone-driven **[Semantic Versioning](https://semver.org/)** (`MAJOR.MINOR.PATCH`):
 
@@ -181,7 +181,7 @@ The project uses milestone-driven **[Semantic Versioning](https://semver.org/)**
 
 `pyproject.toml` holds the package version, and `/healthz` reports it. Container images carry both the git SHA tag and the version tag.
 
-## Release Checklist
+### Release Checklist
 
 1. Bump `version` in `pyproject.toml` and update `CHANGELOG.md` in a release PR (`chore/release-vX.Y.Z`).
 2. Run the verification suite:
@@ -202,7 +202,7 @@ The project uses milestone-driven **[Semantic Versioning](https://semver.org/)**
 
 **Rollback**: Run `make deploy VERSION=<previous tag>`. Data migrations are forward-only and additive (see Contract tests), so older versions read the current schema safely.
 
-# Release Notes Format
+## Release Notes Format
 
 Keep release notes short and scannable. Group entries under **Added**, **Changed**, and **Fixed** (omit empty sections), and link each bullet to its PR:
 

@@ -149,7 +149,7 @@ make admin ARGS="apikey list --active-only"
 make admin ARGS="apikey revoke --owner agent-demo"
 ```
 
-See [`public-sharing.md`](public-sharing.md) for the external evaluator onboarding and credential rotation workflow.
+See [`public-sharing.md`](public-sharing.md) for onboarding external users and rotating credentials.
 
 ---
 

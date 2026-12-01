@@ -6,13 +6,13 @@ Design history and rejected alternatives live in [decision-log.md](decision-log.
 
 The News Search Engine searches live and backfilled news articles in English, French, and German. The design prioritizes data collection and transformation: polite collection, immutable identity, single-commit-point idempotency, typed error routing, an Iceberg lakehouse, and bounded retention.
 
-| Scale envelope (Tier 1) | Target |
-|---|---|
-| Sources | 79 curated publishers, 165 RSS/Atom feeds (French over-weighted) + 1–2 days of CC-NEWS backfill |
-| Volume | ~5–15k new articles/day, ~50–100k searchable by the end of the week |
-| Search latency | p95 < 1 s server-side (cache miss), < 50 ms (cache hit) |
-| Freshness | p95 < 15 min from publisher feed update to searchable |
-| Cost | ≤ $20/week budget ceiling (on-demand list-price estimate ~$10.80/week, §8) |
+| Scale envelope (Tier 1) | Target | Observed (2026-12-01) |
+|---|---|---|
+| Sources | 79 curated publishers, 165 RSS/Atom feeds (French over-weighted) + 1–2 days of CC-NEWS backfill | 165 feeds enabled, 1 stale. Backfill: 8 WARCs, 610 staged |
+| Volume | ~5–15k new articles/day, ~50–100k searchable by the end of the week | 9,883 indexed |
+| Search latency | p95 < 1 s server-side (cache miss), < 50 ms (cache hit) | p95 398 ms / 34 ms at release |
+| Freshness | p95 < 15 min from publisher feed update to searchable | Pipeline lag p95 1,363 s (target 120 s), see §10 |
+| Cost | ≤ $20/week budget ceiling (on-demand list-price estimate ~$10.80/week, §8) | Inside budget |
 
 ```mermaid
 flowchart LR
@@ -41,10 +41,10 @@ All the services are hosted on AWS in `eu-west-1`.
 ### Data management principles
 
 1. **Single commit point**: Workers stage an article as a write-once full snapshot only after committing a staging intent in PostgreSQL. Only intents marked `written` are read by the indexer (via S3 event notifications) and the lake committer (via closed staging hours). No worker dual-writes can happen after staging.
-2. **Immutable** `article_id` **with URL aliases**: The pipeline computes `article_id` once from the first normalized URL. Redirect and canonical URLs become aliases, duplicate IDs merge through tombstones, and `published_day` is freezed on the first sighted value.
-3. **Filtered / invalid / failed routing.** Expected drops increment counters, invalid inputs go to S3 quarantine with a reason code, and transient or unhandled processing failures go to a DLQ. The initial scope excludes DLQ handling.
-4. **Lake watermark inside the Iceberg snapshot**: Each silver table stores its last committed staging hour in its snapshot metadata. Per-table watermarks make commits idempotent and resumable without duplicates or skipped hours. A global `articles` watermark tracks overall lake progress.
-5. **Disposable serving index**: PostgreSQL serves a projection rebuilt from the silver Iceberg tables (full fidelity within the 30-day body retention window). API keys used by customers live in `ctl` and not in `serve`.
+2. **Immutable** `article_id` **with URL aliases**: The pipeline computes `article_id` once from the first normalized URL. Redirect and canonical URLs become aliases, duplicate IDs merge through tombstones, and `published_day` is frozen at first sight.
+3. **Filtered / invalid / failed routing**: Expected drops increment counters, invalid inputs go to S3 quarantine with a reason code, and transient or unhandled processing failures go to a DLQ. Operators redrive DLQs after a fix ([runbook](runbooks/dlq-redrive.md)).
+4. **Lake watermark inside the Iceberg snapshot**: Each silver table stores its last committed staging hour in its snapshot metadata. Per-table watermarks make commits idempotent and resumable without duplicates or skipped hours. The `articles` watermark tracks overall lake progress.
+5. **Disposable serving index**: PostgreSQL serves a projection that can be rebuilt from the silver Iceberg tables (full fidelity within the 30-day body retention window). API keys live in `ctl`, not in `serve`.
 
 ## 1. Context and constraints
 
@@ -69,6 +69,7 @@ Consequences: CC-NEWS serves as a backfill source only, the RSS seed over-weight
 
 - `discovery_lag = first_seen_at − published_at` depends on the publisher and our polling interval.
 - `pipeline_lag = indexed_at − first_seen_at` is our internal latency, with a target of p95 < 2 min. The feed poller checks healthy feeds every 2–10 min. A worst-case 10-min discovery wait plus the 2-min pipeline target stays inside the 15-min SLO. Failing feeds back off to 60 min and appear as stale outside the SLO.
+- `discovery_lag` currently includes items that were already in a feed when it was first polled, so its p95 (~28 days on 2026-12-01) measures feed backlog, not polling delay. The metric must exclude items published before the feed's first successful poll before it can be used against the SLO (§10).
 
 ## 3. Tier 1 design
 
@@ -96,7 +97,7 @@ Alternatives: [next steps](architecture-next-steps.md#d2-live-sources), [product
 
 ### D3 Backfill
 
-The backfill processes 2 days of CC-NEWS filtered on `article_hosts` (~10–25k articles) as a one-off container in two steps:
+The backfill processes 1–2 days of CC-NEWS filtered on `article_hosts` as a one-off container. The design estimate was ~10–25k articles. The measured run (8 WARCs, 331,727 records) matched 681 records and staged 610, with no French articles: CC-NEWS crawls few of the seed publishers. It runs in two steps:
 
 1. `backfill prepare --days N` writes one ledger row per WARC (§4.1). It also resolves `robots.txt` and TDM reservations (`/.well-known/tdmrep.json`, `tdm-reservation` header) per `article_host`, since WARC records omit both signals.
 2. `backfill run` streams one WARC at a time and resumes from the ledger.
@@ -111,7 +112,7 @@ Per WARC record, cheapest checks run first:
 
 Bronze stores a pointer rather than copying WARC bytes: `warc://crawl-data/CC-NEWS/…warc.gz#offset=…&length=…`. Seven-day backfill is a [next step](architecture-next-steps.md#d3-backfill).
 
-### D4 Legal posture (France / EU, not legal advice)
+### D4 Legal posture (France and EU, not legal advice)
 
 The press publishers' neighbouring right (Directive 2019/790 art. 15, CPI L.218-1) permits only links, individual words, and very short extracts. The TDM exception (art. 4, CPI L.122-5-3) permits internal copies only until the publisher opts out in a machine-readable way and only while needed. GDPR requires a takedown path. Therefore:
 
@@ -121,7 +122,7 @@ The press publishers' neighbouring right (Directive 2019/790 art. 15, CPI L.218-
 ### D5 Polite collection and re-checks
 
 - **Policy**: The crawler identifies itself `NewsSearchEngineBot/0.1 (+repo URL; contact)`, caches `robots.txt` for 24h (`protego`), and never bypasses paywalls, logins, or JavaScript. Workers honour `Retry-After` on 429/503 responses and open a per-host circuit breaker for 1h after 5 consecutive failures.
-- **Request starts are spaced by at least** `max(Crawl-delay, 5 s)`**.**
+- **Spacing**: request starts to one host are spaced by at least `max(Crawl-delay, 5 s)`.
   - The `article-fetcher` claims a start slot with one atomic conditional `UPDATE` (§4.1), so spacing holds across any number of fetcher tasks. This spaces request *starts* rather than guaranteeing that a slow fetch finishes before the next slot opens.
   - When a slot is busy, the fetcher re-sends the SQS message with `DelaySeconds = min(wait, 900)` and deletes the original. The new message starts with a fresh `ReceiveCount`, so deferrals never reach the DLQ.
   - After 12 deferrals, the fetcher drops the fetch (`host_budget_exceeded`) and leaves the article at `content_quality = 2`.
@@ -191,6 +192,8 @@ S3 stores one gzipped object per fetched document, content-addressed under `bron
 
 Apache Iceberg tables sit on the AWS Glue Data Catalog, written by `pyiceberg` (copy-on-write) with `lake-committer` as the single writer.
 
+Silver is the system of record. It has three consumers: rebuilding `serve.articles` after a node loss or a schema change, re-embedding the corpus when the embedding model changes, and offline analysis (ranking evaluation, publisher quality) through Athena. Without it, the search index would be the only copy of the data.
+
 - **Hourly commits**: Silver sits off the live freshness path. Running 24 commits/day creates 12× less copy-on-write churn than a 5-min cadence. Each hour selects `ops.staged_log` rows in state `written` (§4.1) after letting the sweeper resolve remaining `intended` rows in that hour. Keeping only the latest version per `article_id` within an hour collapses Phase 1 and Phase 2 into one insert when they land in the same hour.
 - **Per-table watermark**: Iceberg commits are atomic per table, not cross-table.
   - The committer commits `url_aliases`, `article_bodies`, and `articles` in order (plus `rejections` for that hour), recording `nse.staging_watermark` in each table's snapshot metadata.
@@ -215,6 +218,8 @@ On the 4 GB node (`deploy/compose.yaml`), Postgres allocates `shared_buffers=512
 
 The API parses and normalizes the query, then pushes all filters (`lang`, `source`, `from`, `to`) into both candidate queries before `LIMIT 100`. It never post-filters an already truncated candidate list. When `lang` is set, the lexical branch uses that language's `tsvector` config (`CASE` dispatch across languages when unset), while the dense branch searches cross-lingually under the same filters. The top 100 lexical candidates (`websearch_to_tsquery` + `ts_rank_cd`) and top 100 dense candidates (cosine distance on `e5` `query:` embeddings) fuse via RRF (`k = 60`), then score as `rrf × recency × source_prior`, where `recency = 0.5 ^ (recency_bias × age_h / 48)` and `source_prior ∈ [0.8, 1.2]` comes from seed `tier`. Exact duplicates collapse (D13), and the top 10 allow at most 3 results per host. `debug=true` returns each score component.
 
+`make test-ranking` runs 32 golden queries against a 53-article synthetic corpus. It guards against regressions (a required result dropping out of the top 10, duplicates both showing) but says nothing about relevance on the live corpus. A labelled live evaluation is the first item in §10.
+
 ### D13 Grouping
 
 Tier 1 collapses exact duplicates only. Articles sharing a body `content_hash` (identical wire copies) receive the same `duplicate_group_id` from the indexer in Postgres. Silver tables do not store serving duplicate groups. Near-duplicate and story clustering: [next steps](architecture-next-steps.md#d13-grouping).
@@ -231,11 +236,11 @@ The API keeps in-process TTL caches for search results (2 min, preserving the fr
 
 Endpoints: `GET /v1/search` (`q`, `lang`, `source`, `from`, `to`, `sort`, `recency_bias`, `limit`, `cursor`, `debug`), `GET /v1/articles/{id}`, `GET /v1/stats`, and `GET /healthz`. Search results return `id`, `url`, `title`, `summary`, `summary_source`, `source`, `lang`, `published_at`, `duplicates[]`, and `score`.
 
-Bearer API keys live in `ctl.api_keys` (D11) as SHA-256 hashes (`owner`, `revoked_at`, `last_used_at`) and are managed solely by `nse-admin apikey create|list|revoke`. In-process token-bucket rate limiters enforce per-API-key limits on `/v1/*` and per-IP limits on UI/`/healthz` (default 120 req/min, burst 30, returning `HTTP 429` with `Retry-After`).
+Bearer API keys live in `ctl.api_keys` (D11) as SHA-256 hashes (`owner`, `revoked_at`, `last_used_at`) and are managed only through `nse-admin apikey create|list|revoke`. In-process token-bucket rate limiters enforce per-API-key limits on `/v1/*` and per-IP limits on UI/`/healthz` (default 120 req/min, burst 30, returning `HTTP 429` with `Retry-After`).
 
 ### D17 UI and access
 
-FastAPI serves a Jinja2 + HTMX search UI on `/` and `/ui/search` behind HTTP Basic auth, comparing credentials stored in SSM Parameter Store in constant time. Public HTTPS traffic enters through Amazon CloudFront (`*.cloudfront.net`, `PriceClass_100`, caching disabled, forwarding `Authorization` and query strings). CloudFront injects the shared `X-Origin-Verify` secret from SSM (`/nse/origin_verify_secret`) on every origin request. Operator shell access and `nse-admin` commands run strictly over AWS SSM (`make tunnel`, `make admin`).
+FastAPI serves a Jinja2 + HTMX search UI on `/` and `/ui/search` behind HTTP Basic auth, comparing credentials stored in SSM Parameter Store in constant time. Public HTTPS traffic enters through Amazon CloudFront (`*.cloudfront.net`, `PriceClass_100`, caching disabled, forwarding `Authorization` and query strings). CloudFront injects the shared `X-Origin-Verify` secret from SSM (`/nse/origin_verify_secret`) on every origin request. The CloudFront-to-EC2 hop is plain HTTP, so credentials are encrypted only between the client and CloudFront. Operator shell access and `nse-admin` commands go through AWS SSM (`make tunnel`, `make admin`).
 
 ### D18 Observability
 
@@ -247,7 +252,7 @@ Pydantic models in `src/nse/contracts/` are the single source of truth. Tests ve
 
 ### 4.1 Contract artefacts
 
-**Staged snapshot** (the commit point, `staging/v1/path=live/dt=2026-11-29/hour=18/9f2c…-3.json.gz`):
+Staged snapshot of an article in S3 (the commit point, `staging/v1/path=live/dt=2026-11-29/hour=18/9f2c…-3.json.gz`):
 
 ```json
 {
@@ -270,7 +275,7 @@ Pydantic models in `src/nse/contracts/` are the single source of truth. Tests ve
 
 (The `embedding` array above illustrates 3 of 384 floats. Every element is a finite float per the Pydantic contract.)
 
-`silver.articles` (illustrative Athena DDL matching `src/nse/lake/tables.py`, excluding serving-only fields such as `indexed_at` and `duplicate_group_id`):
+Articles definition in the silver layer (`silver.articles`, illustrative Athena DDL):
 
 ```sql
 CREATE TABLE silver.articles (
@@ -305,7 +310,7 @@ CREATE TABLE ctl.backfill_ledger (
 );
 ```
 
-**Host slot claim** (`article-fetcher`, D5). Returns a row only when a request to `host` may *start* now:
+Host slot claim: Returns a row only when a request to `host` may *start* now:
 
 ```sql
 UPDATE ctl.host_state
@@ -316,9 +321,9 @@ WHERE  host = $1 AND next_allowed_at <= now()
 RETURNING host;
 ```
 
-**Version allocation and staging intent** (`processor`, `backfill`). Because no PostgreSQL transaction can span an S3 `PUT`, staging uses an explicit state machine in `ops.staged_log` (`staging_key` PK, `article_id`, `version`, `hour`, `path`, `state ∈ {intended, written, abandoned}`, `created_at`, `written_at`). Consumers trust `ops.staged_log.state`, not the mere presence of an S3 object. The writer prepares merged fields from `last_staged_key` (the last `written` snapshot), then runs:
+Version allocation and staging intent (`processor`, `backfill`). Because no PostgreSQL transaction can span an S3 `PUT`, staging uses an explicit state machine in `ops.staged_log` (`staging_key` PK, `article_id`, `version`, `hour`, `path`, `state ∈ {intended, written, abandoned}`, `created_at`, `written_at`). Consumers trust `ops.staged_log.state`, not the mere presence of an S3 object. The writer prepares merged fields from `last_staged_key` (the last `written` snapshot), then runs:
 
-1. **Tx1 — allocate version and commit intent before S3** `PUT`:
+1. **Tx1 — allocate version and commit intent before the S3** `PUT`:
 
 ```sql
 BEGIN;
@@ -378,7 +383,7 @@ Every snapshot is a full record. Consumers apply a snapshot only when its `versi
 3. Delete matching S3 prefixes: bronze and quarantine by host (or article key for URL takedowns), and staging snapshots across the 7-day retention window while keeping tombstones.
 4. Daily `VACUUM` removes deleted Parquet files physically within ~48h.
 
-**Rebuild of** `serve.articles` **from silver** preserves full fidelity only inside the 30-day body retention window. A deploy-time config check enforces `lake_bodies_retention_days >= serve_retention_days`. Rebuilding rows older than 30 days recovers title, summary, and stored embedding without body FTS.
+**Rebuilding** `serve.articles` **from silver** preserves full fidelity only inside the 30-day body retention window. A deploy-time config check enforces `lake_bodies_retention_days >= serve_retention_days`. Rebuilding rows older than 30 days recovers title, summary, and stored embedding without body FTS.
 
 ### 4.5 Schema evolution
 
@@ -426,7 +431,7 @@ Stage 3 (D8) identifies language using fastText `lid.176.ftz` (~1 MB, 176 langua
 
 `ops.quality_counts` aggregates daily per publisher × language counters in Postgres (avoiding high-cardinality publisher dimensions in CloudWatch): pages fetched, extraction success (`bodies_stored / pages_fetched`), `body_too_short` rate, empty extractions, `lang_disagreement` rate, summary coverage, and date source mix. `/v1/stats` flags a publisher as **degraded** when 24h extraction success drops below 60% or falls more than 20 percentage points below its 7-day median.
 
-Golden extraction fixtures under `tests/fixtures/extraction/<source_id>/` pair recorded publisher HTML with expected title, date, language, and body bounds. CI fails on regression.
+Golden extraction fixtures under `tests/fixtures/extraction/<source_id>/` pair recorded publisher HTML with expected title, date, language, and body bounds. CI fails on regression. Fixtures exist for 12 of the 79 publishers. The other publishers rely on the runtime `degraded` flag only.
 
 ## 6. Structural risks and alarms
 
@@ -461,7 +466,9 @@ Golden extraction fixtures under `tests/fixtures/extraction/<source_id>/` pair r
 
 ## 7. Security baseline
 
-The deployment allows no SSH and no `0.0.0.0/0` ingress. Operators connect exclusively via SSM Session Manager (`make tunnel`, `make admin`). The EC2 security group permits inbound port `8000` solely from the AWS CloudFront origin-facing managed prefix list (`com.amazonaws.global.cloudfront.origin-facing`), and CloudFront injects the `X-Origin-Verify` shared secret (`/nse/origin_verify_secret`) on every request. IMDSv2 is required with hop limit `2` for container IAM access. EBS volumes are encrypted, and all S3 buckets enforce Block Public Access, TLS-only bucket policies, and SSE-S3. Secrets (Postgres password, UI Basic auth credentials, and origin-verify secret) live in SSM `SecureString` parameters. One least-privilege instance role scoped to project buckets, queues, `/nse/*` parameters, CloudWatch namespace `NewsSearchEngine`, and the `silver` Glue database serves all containers.
+The deployment allows no SSH and no `0.0.0.0/0` ingress. Operators connect through SSM Session Manager only (`make tunnel`, `make admin`). The EC2 security group permits inbound port `8000` only from the AWS CloudFront origin-facing managed prefix list (`com.amazonaws.global.cloudfront.origin-facing`), and CloudFront injects the `X-Origin-Verify` shared secret (`/nse/origin_verify_secret`) on every request. IMDSv2 is required with hop limit `2` for container IAM access. EBS volumes are encrypted, and all S3 buckets enforce Block Public Access, TLS-only bucket policies, and SSE-S3. Secrets (Postgres password, UI Basic auth credentials, and origin-verify secret) live in SSM `SecureString` parameters. One instance role, scoped to project buckets, queues, `/nse/*` parameters, CloudWatch namespace `NewsSearchEngine`, and the `silver` Glue database, serves all containers. Any container can therefore act with the permissions of every other container; per-workload roles need ECS or Lambda ([next steps](architecture-next-steps.md#security)).
+
+Known weaknesses: the CloudFront-to-origin hop is unencrypted (D17), and the crawler `User-Agent` contact address is a placeholder, so a publisher cannot reach the operator.
 
 ## 8. Cost model
 
@@ -476,9 +483,9 @@ Unsubsidized on-demand list-price estimate in `eu-west-1` (USD before tax, 168 h
 | CloudWatch + ECR + SSM + Budgets + SNS                    | 8 metrics / up to 9 series (`$0.30/mo`), `PutMetricData` every 60s (`$0.01/1k`), 6 alarms / 11 metric-alarms (`$0.10/mo`), 14-day logs (`$0.57/GB` above 5 GB/mo free tier), ECR `< 1 GB` (`$0.10/GB-mo`) | **~$1.20**         |
 | CloudFront (`PriceClass_100`, `*.cloudfront.net`)         | Always Free Tier covers 1 TB/mo egress + 10M req/mo. EC2-to-CloudFront origin egress is `$0.00/GB`                                                                                                        | **$0.00**          |
 | CC-NEWS transfer (`data.commoncrawl.org` HTTPS)           | EC2 internet ingress is `$0.00/GB` (cross-region S3 fallback would be `$0.02/GB` ≈ `$0.24–$0.47` one-off)                                                                                                 | **$0.00**          |
-| **Total (on-demand list price)**                          | **Inside $20/week (**`$80/month`**) AWS Budget ceiling**                                                                                                                                                  | **~$10.78 / week** |
+| **Total (on-demand list price)**                          | Inside the $20/week (`$80/month`) AWS Budget ceiling                                                                                                                                                      | **~$10.78 / week** |
 
-*Observed WTD spend (*`make cost`*) during M4/M5 verification was **$0.00** due to AWS Free Tier allowances and account credits. The ~$10.80/week total above represents the unsubsidized steady-state run rate.*
+Week-to-date spend reported by `make cost` during M4/M5 verification was $0.00 because of AWS Free Tier allowances and account credits. The ~$10.80/week total above is the unsubsidized steady-state run rate.
 
 Avoided on purpose to control cost: NAT Gateway (~$8/week), ALB (~$4.50/week), AWS WAFv2 (~$6+/month), managed OpenSearch, Bedrock API calls, and multi-region deployment.
 
@@ -491,6 +498,39 @@ Work progressed through six milestones (`M0`–`M5`) with explicit exit criteria
 | **M0 Tier 0 slice** (`v0.0.0`) | Contracts, URL normalization + identity, one feed → Phase 1 → staging → indexer (FTS + embedding) → `/v1/search`, hourly Iceberg commit with watermark | Search returns article, one silver row written, feed re-poll creates no new version |
 | **M1 Deploy the slice** (`v1.0.0`) | Terraform: remote state, S3 buckets + SQS notifications, SQS + DLQs, Glue DB, EC2 + SSM + IAM role, AWS Budget | M0 exit criterion passes on AWS via `make tunnel` |
 | **M2 Live path** (`v2.0.0`) | 79 publishers (165 feeds), `article-fetcher` (host slots, deferrals), outbox sweeper, merge rules, fastText `langid`, phase-aware validation, quarantine | Phase 2 enriches same `article_id`, politeness integration test passes |
-| **M3 Data hygiene** (`v3.0.0`) | Reconciliation T1–T4, daily lake maintenance, retention, takedown, CloudWatch alarms, `/v1/stats` | Takedown and crash-replay tests pass, tie-outs green |
+| **M3 Data hygiene** (`v3.0.0`) | Reconciliation T1–T4, daily lake maintenance, retention, takedown, CloudWatch alarms, `/v1/stats` | Takedown and crash-replay tests pass, tie-outs green for 24 consecutive hours (not yet met, §10) |
 | **M4 Backfill + UI** (`v4.0.0`) | 1–2 days of CC-NEWS backfill, hybrid ranking + duplicate collapse, TTL caches, Basic-auth Jinja2 + HTMX UI | Backfill ledger `done`, golden-query ranking suite passes |
 | **M5 Public demo + security** (`v5.0.0`) | CloudFront HTTPS ingress, CloudFront-only origin SG + `X-Origin-Verify`, per-key / per-IP rate limiting, UI credential rotation (`make rotate-ui-credentials`) | Public HTTPS API + UI verified without AWS creds, direct origin blocked, rate limits + key revocation verified |
+
+## 10. Known gaps and lessons
+
+### 10.1 Gaps observed on AWS
+
+Source: `/v1/stats` on 2026-12-01 at 03:47 UTC, about 15 hours after the full live path (M2) reached AWS.
+
+| Gap | Evidence | Impact |
+|---|---|---|
+| Pipeline lag above target | p50 167 s, p95 1,363 s (target p95 < 120 s). The release check measured 9.3 s on a quiet pipeline | The 15-min freshness SLO is not met at p95 |
+| T1 intake divergence | 2026-11-30 15:00–20:00 UTC: 48–88 divergent keys per hour (9–11%), above the 5-key threshold. T2–T4 green, DLQs empty | Some feed items were emitted but never reached a terminal state. The root cause is not known yet |
+| T1 has no replay tool | The [T1 runbook](runbooks/t1-reconciliation-remediation.md) ends with building `ProcessMessage` payloads by hand | Remediation is slow and error-prone |
+| `discovery_lag` mixes in feed backlog | p50 4.3 h, p95 ~28 days | The metric cannot be used against the SLO (§2.2) |
+| Low backfill yield | 610 staged from 331,727 records, 0 French | Backfill cannot close the gap to the 50–100k volume envelope |
+| Many articles have no body | Cumulative page-fetch refusals: 2,051 `robots_disallowed`, 997 `tdm_opt_out`, 640 `host_budget_exceeded` | These articles match on title and RSS summary only. Body coverage per publisher is not reported |
+| Ranking quality not measured live | The golden suite is synthetic (D12) | Ranking changes cannot be compared on real queries |
+| Unencrypted origin hop | CloudFront to EC2 uses HTTP (D17) | Bearer tokens and Basic auth credentials cross that hop in clear text |
+
+### 10.2 Next fixes, in order
+
+1. **Live relevance evaluation.** Label ~50 agent-style queries per language on the live corpus (entity lookups, "what happened with X this week", cross-lingual queries) and track nDCG@10 and recall@50 per release. Retrieval quality is what an agent consumes. Today it has the least evidence behind it.
+2. **Attribute pipeline lag by stage.** Report `staged_at − first_seen_at` and `indexed_at − staged_at` separately in `/v1/stats`, then fix the slow stage.
+3. **Find the T1 root cause and add** `nse-admin replay emitted --hour H`**.** The command rebuilds process messages from bronze, so the runbook becomes one command.
+4. **Fix** `discovery_lag`**.** Exclude items published before the feed's first successful poll.
+5. **Report body coverage.** Add the share of articles at `content_quality = 3` per publisher to `/v1/stats`.
+6. **Encrypt the origin hop.** Use origin TLS or a CloudFront VPC origin ([next steps](architecture-next-steps.md#d17-ui-and-access)).
+
+### 10.3 Lessons
+
+- Most of the effort went into write-path correctness: the commit point, identity, and reconciliation. That work found a real problem within a day (T1). For an agent-facing product the larger risks are coverage and relevance, and those got the least measurement. With a second pass I would build the live evaluation set before the M4 ranking work.
+- The backfill estimate came from the record density of all CC-NEWS languages (§2.1), not from the match rate on seed hosts. Measuring the seed-host match rate on one WARC would have shown the low yield before the work started.
+- The legal posture (D4) is correct, but its cost is visible in the data: a large share of articles carry no body text. At Tier 1 the only full fix is licensed content (Tier 3).
+- Release checks ran on a near-empty pipeline. Latency and freshness targets should be checked again after 24 hours of real load, and the release table should record that date.

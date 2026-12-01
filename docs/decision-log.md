@@ -2,7 +2,7 @@
 
 History of design decisions behind [architecture.md](architecture.md) and rejected alternatives.
 
-Decision numbers (`D1`–`D18`) and section numbers match the current Tier 1 architecture document.
+Decision numbers (`D1`–`D18`) and section numbers match the current Tier 1 architecture document. Each round below is one design review: the remark that was raised, and what changed in the design.
 
 ## Round 1 — Questionnaire (Q) and follow-up (R)
 
@@ -26,7 +26,7 @@ Decision numbers (`D1`–`D18`) and section numbers match the current Tier 1 arc
 | Q16 | Query logs | Zero retention |
 | Q17 | Domain | ~~Default `*.cloudfront.net`~~ → deferred in W5, then implemented in M5 (`*.cloudfront.net`) |
 | Q19 | Terraform | Upgrade to ≥ 1.10 with S3 native state locking |
-| Q20 | Git hosting | GitHub repository (`loic-brissot/news-search-engine`), built private and prepared for public portfolio showcase |
+| Q20 | Git hosting | GitHub repository (`loic-brissot/news-search-engine`), private during the build, public after M5 |
 | Q21 | Cut from build | Cognito |
 | R1 | Repository | `loic-brissot/news-search-engine` |
 | R2 | Deployment | Manual `make deploy` from operator workstation with MFA profile. CI holds no AWS credentials |
@@ -55,7 +55,7 @@ Decision numbers (`D1`–`D18`) and section numbers match the current Tier 1 arc
 | W2 | Near-duplicate grouping by cosine not essential | Tier 1 collapses exact `content_hash` duplicates only. Cosine groups and `syndication_boost` → next step (D12, D13) |
 | W3 | Backfill commitment | Tier 1 = 1–2 days on seed hosts. 7 days → next step (D3) |
 | W4 | Cost estimates from price constants | Unit economics removed from `/v1/stats` → next step (D18) |
-| W5 | CloudFront adds build time | ~~No public ingress in Tier 1~~ → superseded by M5 (CloudFront HTTPS added for public showcase, D17) |
+| W5 | CloudFront adds build time | ~~No public ingress in Tier 1~~ → superseded by M5 (CloudFront HTTPS added for public access, D17) |
 | W6 | No layer-to-layer tie-out | Hourly reconciliation T1–T4 from idempotent per-key logs, divergence alarm, replay remediation (§5.1) |
 | W7 | Contracts described only in prose | Staged snapshot, `silver.articles` DDL, `backfill_ledger` DDL, host-slot claim, and version allocation SQL (§4.1) |
 | W8 | No language identification stage or extraction quality signal | fastText detector with declared/seed fallback, per-publisher quality counters, golden extraction fixtures (§5.2, D8) |
@@ -83,9 +83,9 @@ Decision numbers (`D1`–`D18`) and section numbers match the current Tier 1 arc
 
 | # | Remark | Decision |
 |---|---|---|
-| M5-1 | Public portfolio demo needs HTTPS without exposing an ALB (~$4.50/week) | Added CloudFront (`*.cloudfront.net`, `PriceClass_100`, Free Tier), restricted EC2 port `8000` SG ingress to the CloudFront origin-facing prefix list, and enforced constant-time `X-Origin-Verify` header validation (supersedes Q17/W5, D17, §7) |
+| M5-1 | Public access needs HTTPS without an ALB (~$4.50/week) | Added CloudFront (`*.cloudfront.net`, `PriceClass_100`, Free Tier), restricted EC2 port `8000` SG ingress to the CloudFront origin-facing prefix list, and enforced constant-time `X-Origin-Verify` header validation (supersedes Q17/W5, D17, §7) |
 | M5-2 | Public endpoint needs abuse protection without WAFv2 (~$6+/month) | Added in-process per-key (`/v1/*`) and per-IP (UI/`/healthz`) token-bucket rate limiters returning `429` with `Retry-After` (supersedes V9, D16) |
-| M5-3 | External evaluator sharing requires credential rotation without Terraform redeploy | Added `make public-url`, `make rotate-ui-credentials` (SSM update + atomic `/opt/nse/.env` reload), and `ignore_changes = [value]` on `/nse/ui_basic_auth_password` |
+| M5-3 | Sharing access with external users requires credential rotation without Terraform redeploy | Added `make public-url`, `make rotate-ui-credentials` (SSM update + atomic `/opt/nse/.env` reload), and `ignore_changes = [value]` on `/nse/ui_basic_auth_password` |
 
 ## Rejected alternatives
 

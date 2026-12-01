@@ -1,10 +1,10 @@
-# Runbook — Public Sharing, Evaluator Onboarding & Credential Rotation
+# Runbook — Public Sharing, User Onboarding & Credential Rotation
 
-Operational procedure for onboarding and offboarding external evaluators on the public CloudFront HTTPS endpoint ([`docs/architecture.md`](../architecture.md) §7).
+Operational procedure for onboarding and offboarding external users on the public CloudFront HTTPS endpoint ([`docs/architecture.md`](../architecture.md) §7).
 
 ## Security Model
 
-- **Public HTTPS only**: External users reach the search API and web UI exclusively through CloudFront (`make public-url`). Both the CloudFront-only security group and `X-Origin-Verify` validation in FastAPI block direct HTTP access to EC2 port `8000`.
+- **Public HTTPS only**: External users reach the search API and web UI only through CloudFront (`make public-url`). Both the CloudFront-only security group and `X-Origin-Verify` validation in FastAPI block direct HTTP access to EC2 port `8000`. The CloudFront-to-EC2 hop is plain HTTP, so treat shared credentials as exposed on that hop and rotate them after each sharing period.
 - **No public credential endpoints**: No HTTP route creates, lists, rotates, or revokes credentials (`/v1/apikeys`, `/credentials`, etc. return `404`).
 - **AWS MFA and SSM required**: Every credential command (`make admin`, `make ui-credentials`, `make rotate-ui-credentials`, `make public-url`, `make smoke`) enforces `AWS_PROFILE=news-search-engine-mfa` and fails fast via `scripts/check_aws_auth.sh` if the MFA session is missing or expired.
 
@@ -12,15 +12,15 @@ Operational procedure for onboarding and offboarding external evaluators on the 
 
 ## 1. Issue, List, and Revoke Per-User API Keys (`make admin`)
 
-`ctl.api_keys` stores API keys as SHA-256 hashes. Operators manage keys strictly via `nse-admin` over SSM Run Command.
+`ctl.api_keys` stores API keys as SHA-256 hashes. Operators manage keys only through `nse-admin` over SSM Run Command.
 
-### Issue a key for an external evaluator
+### Issue a key for an external user
 
 ```bash
-make admin ARGS="apikey create --owner evaluator-alice"
+make admin ARGS="apikey create --owner user-alice"
 ```
 
-The CLI prints the plaintext token (`nse_...`) **once** at creation time. Share it with the evaluator over an encrypted or ephemeral channel, and never commit it to git or paste it into public logs.
+The CLI prints the plaintext token (`nse_...`) **once** at creation time. Share it with the user over an encrypted or ephemeral channel, and never commit it to git or paste it into public logs.
 
 ### List active keys
 
@@ -39,7 +39,7 @@ make admin ARGS="apikey list"
 Revoke all active keys for an owner:
 
 ```bash
-make admin ARGS="apikey revoke --owner evaluator-alice"
+make admin ARGS="apikey revoke --owner user-alice"
 ```
 
 Or revoke a specific key by UUID:
@@ -48,7 +48,7 @@ Or revoke a specific key by UUID:
 make admin ARGS="apikey revoke --key-id <uuid>"
 ```
 
-### Evaluator API usage
+### API usage
 
 ```bash
 PUBLIC_URL="$(make public-url)"
@@ -69,13 +69,13 @@ Requests without a valid `Authorization: Bearer` header return `HTTP 401`. In-pr
    ```bash
    make ui-credentials
    ```
-3. Share the URL, username, and password with the evaluator via an encrypted secret-sharing channel (for example 1Password or an ephemeral secret link). Never store the password in repo files, shell scripts, or CI logs.
+3. Share the URL, username, and password with the user via an encrypted secret-sharing channel (for example 1Password or an ephemeral secret link). Never store the password in repo files, shell scripts, or CI logs.
 
 ---
 
 ## 3. Rotate UI Credentials After Sharing (`make rotate-ui-credentials`)
 
-After an evaluation ends, rotate the UI Basic-auth password without redeploying Terraform or exposing any HTTP endpoint:
+After a sharing period ends, rotate the UI Basic-auth password without redeploying Terraform or exposing any HTTP endpoint:
 
 ```bash
 make rotate-ui-credentials

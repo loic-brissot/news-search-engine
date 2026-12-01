@@ -61,7 +61,7 @@ Tier 2 envelope: ~100k articles/day, 10–30M documents, 1–5k hosts, ~$300–1
 |---|---|---|---|
 | **`syndication_boost = 1 + 0.1 × ln(1 + group_size)`** on near-duplicate groups (needs D13) | Ranks wire stories carried by multiple outlets higher | Depends on accurate near-duplicate grouping | Near-duplicate grouping is active |
 | Cross-encoder rerank of top-k (for example Cohere Rerank on Bedrock, ~$0.002/query) | Large relevance gain | +150–300 ms latency, per-query cost | Offline eval identifies ranking as bottleneck |
-| Offline eval expansion (~30 queries × 3 languages, nDCG@10) | Quantifies ranking changes before shipping | Manual labelling effort | Before major ranking changes beyond Tier 1 |
+| Labelled live evaluation (~50 agent-style queries × 3 languages, nDCG@10, recall@50) | Measures relevance on the real corpus, not on synthetic fixtures | Manual labelling effort | Already met: first fix in [architecture §10.2](architecture.md#102-next-fixes-in-order) |
 
 ## D13 Grouping
 
@@ -97,7 +97,7 @@ Tier 2 envelope: ~100k articles/day, 10–30M documents, 1–5k hosts, ~$300–1
 
 | Option | Pros | Cons | Trigger |
 |---|---|---|---|
-| CloudFront VPC origin or origin TLS (encrypting the CloudFront-to-EC2 hop) | Private or TLS-encrypted origin traffic (Tier 1 uses HTTP + `X-Origin-Verify` + SG prefix list) | Extra certificate or VPC origin setup | Compliance requires end-to-end origin TLS |
+| CloudFront VPC origin or origin TLS (encrypting the CloudFront-to-EC2 hop) | Private or TLS-encrypted origin traffic (Tier 1 uses HTTP + `X-Origin-Verify` + SG prefix list) | Extra certificate or VPC origin setup | Already met: credentials are shared with external users over this hop |
 | App-native accounts (argon2id, sessions, CSRF, login throttling) | Per-user accounts and logout | Session security surface | More than a few UI users |
 | Cognito managed login (OIDC) | Managed identity provider with MFA | Terraform and callback setup | External user self-service |
 | Ops page rendering `/v1/stats` | Visual pipeline status | UI work | Non-technical operators |
