@@ -11,7 +11,7 @@ Operational procedure for restoring the Postgres `ctl` control-plane schema (`ct
 
 - Daily lake maintenance uploads `pg_dump --schema=ctl --clean --if-exists` gzipped dumps to:
   `s3://<lake_bucket>/ctl-dumps/dt=YYYY-MM-DD/ctl-YYYYMMDDTHHMMSSZ.sql.gz` (retained 7 days).
-- `postgresql-client` (`psql`) is installed in the container image (`deploy/Dockerfile`).
+- `postgresql-client` (`psql`) is built into the container image (`deploy/Dockerfile`).
 
 ---
 
@@ -19,7 +19,7 @@ Operational procedure for restoring the Postgres `ctl` control-plane schema (`ct
 
 ```bash
 AWS_PROFILE=news-search-engine-mfa aws s3 ls \
-  "s3://<lake_bucket>/ctl-dumps/" --recursive
+  "s3://<lake-bucket>/ctl-dumps/" --recursive
 ```
 
 ---
@@ -42,7 +42,7 @@ make admin ARGS="restore ctl --key ctl-dumps/dt=2026-11-30/ctl-20261130T030500Z.
 
 ## 3. Stop Writers During Restore
 
-Before applying `--clean --if-exists` DDL/data statements to `ctl`, stop all services that read/write `ctl`:
+Before applying `--clean --if-exists` DDL/data statements to `ctl`, stop all services that read or write `ctl`:
 
 ```bash
 docker compose -f /opt/nse/compose.yaml --env-file /opt/nse/.env stop \
@@ -69,15 +69,15 @@ docker compose -f /opt/nse/compose.yaml --env-file /opt/nse/.env run --rm --no-d
 
 ---
 
-## 5. Verify Restored State and Restart Services
+## 5. Check Restored State and Restart Services
 
-1. **Verify `ctl.api_keys`, `ctl.article_registry`, and `ctl.blocklist` in Postgres**:
+1. **Check `ctl.api_keys`, `ctl.article_registry`, and `ctl.blocklist` in Postgres**:
    ```sql
    SELECT COUNT(*) FROM ctl.api_keys WHERE revoked_at IS NULL;
    SELECT COUNT(*) FROM ctl.article_registry;
    SELECT COUNT(*) FROM ctl.blocklist;
    ```
-2. **If `serve.articles` also needs recovery**, run [`nse-admin rebuild serve`](rebuild-serve.md) before starting `api`/`indexer`.
+2. **If `serve.articles` also needs recovery**, run [`nse-admin rebuild serve`](rebuild-serve.md) before starting `api` and `indexer`.
 3. **Restart all Compose services**:
    ```bash
    docker compose -f /opt/nse/compose.yaml --env-file /opt/nse/.env up -d

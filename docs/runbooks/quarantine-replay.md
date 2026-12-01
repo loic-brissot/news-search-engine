@@ -4,10 +4,10 @@ Operational procedure for inspecting invalid inputs in S3 quarantine and replayi
 
 ## When to Use
 
-- An input failed Phase 1/2 validation or HTML extraction (`unparsable_xml`, `missing_title`, `invalid_url`, `absurd_date`, `encoding_error`, `empty_extraction`, `schema_validation_failed`) and was routed to `s3://<quarantine-bucket>/quarantine/v1/host={host}/dt={yyyy-mm-dd}/{sha256}.json`.
-- A parser, extractor, or seed fix has been deployed (see [`deploy-and-rollback.md`](deploy-and-rollback.md)) and you want to re-enqueue the affected `ProcessMessage` payloads.
+- An input failed Phase 1/2 validation or HTML extraction (`unparsable_xml`, `missing_title`, `invalid_url`, `absurd_date`, `encoding_error`, `empty_extraction`, `schema_validation_failed`) and landed in `s3://<quarantine-bucket>/quarantine/v1/host={host}/dt={yyyy-mm-dd}/{sha256}.json`.
+- You deployed a parser, extractor, or seed fix (see [`deploy-and-rollback.md`](deploy-and-rollback.md)) and want to re-enqueue the affected `ProcessMessage` payloads.
 
-> Quarantine objects have a 30-day S3 lifecycle (§4.4). Entries without a `replay_message` (for example raw feed XML envelopes) are skipped as `skipped_unreplayable` and should be re-polled or replayed from bronze.
+> Quarantine objects have a 30-day S3 lifecycle (§4.4). Entries without a `replay_message` (such as raw feed XML envelopes) are skipped as `skipped_unreplayable` and require re-polling or replay from bronze.
 
 ---
 
@@ -34,7 +34,7 @@ Every processor quarantine envelope contains:
 
 ## 2. Dry-Run Replay
 
-Always run `--dry-run` first to verify matched object count, `ctl.blocklist` filtering (§4.4), and replayability without modifying SQS:
+Always run `--dry-run` first to check matched object counts, `ctl.blocklist` filtering (§4.4), and replayability without modifying SQS:
 
 ```bash
 # Remote on the EC2 node via SSM (recommended)
@@ -44,7 +44,7 @@ make admin ARGS="quarantine replay --host <host> --dt <YYYY-MM-DD> --dry-run --j
 uv run nse-admin quarantine replay --host <host> --dt <YYYY-MM-DD> --dry-run --json
 ```
 
-Verify in the JSON output:
+Inspect the JSON output:
 - `inspected`: total matching objects read
 - `would_replay`: eligible replayable items not in `ctl.blocklist`
 - `skipped_blocked`: items suppressed because their host or URL is in `ctl.blocklist` (§4.4 takedown safety)
@@ -72,18 +72,18 @@ Common flags:
 - `--key <key>`: single S3 key (or `s3://` URI)
 - `--host <host>`: filter by normalized hostname
 - `--dt <YYYY-MM-DD>`: filter by UTC quarantine date
-- `--queue <name>`: target SQS queue (`process`, `article-fetch`, `index-live`, `index-backfill`, or full queue name; defaults to `nse-process`)
+- `--queue <name>`: target SQS queue (`process`, `article-fetch`, `index-live`, `index-backfill`, or full queue name, defaulting to `nse-process`)
 - `--limit <N>`: cap the number of S3 objects inspected
 - `--dry-run`: evaluate without sending SQS messages
 - `--json`: emit machine-readable JSON
 
 ---
 
-## 4. Verify After Replay
+## 4. Check Recovery
 
-1. Tail processor logs to confirm replayed items stage cleanly:
+1. Tail processor logs to check that replayed items stage cleanly:
    ```bash
    make logs SERVICE=processor
    ```
-2. Check `/v1/stats` (via `make tunnel`) and verify `silver.rejections` / `ops.reason_counts` do not spike again for the fixed reason code.
+2. Check `/v1/stats` over CloudFront (`"$(make public-url)/v1/stats"`) to ensure `ops.reason_counts` does not spike again for the fixed reason code.
 3. Run `make smoke` if you deployed a fix immediately beforehand.
