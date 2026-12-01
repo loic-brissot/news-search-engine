@@ -183,7 +183,7 @@ The project uses milestone-driven **[Semantic Versioning](https://semver.org/)**
 
 ### Release Checklist
 
-1. Bump `version` in `pyproject.toml` and update `CHANGELOG.md` in a release PR (`chore/release-vX.Y.Z`).
+1. Bump `version` in `pyproject.toml` in a release PR (`chore/release-vX.Y.Z`).
 2. Run the verification suite:
    ```bash
    make check              # lint + test + test-contracts

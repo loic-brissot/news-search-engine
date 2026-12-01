@@ -1,18 +1,26 @@
 # News Search Engine
 
-A search engine over live and backfilled news designed to be called by AI agents and also supports a light web UI. Most of the work is in the data pipeline behind it: polite collection of news articles, stable article identity, single commit point for every write, hourly reconciliation between layers, and an Apache Iceberg lake from which the search index can be rebuilt.
+A search engine over live and backfilled news, built for AI agents with a light web UI on top. Most of the work is in the data pipeline behind it: polite collection of news articles, stable article identity, a single commit point for every write, hourly reconciliation between layers, and an Apache Iceberg lake from which the search index can be rebuilt.
 
-It currently collects 165 RSS/Atom feeds from 79 publishers, plus a one-off Common Crawl `CC-NEWS` backfill, and runs on one `t4g.medium` EC2 instance with managed S3, SQS, Glue, and CloudFront. The budget target is to stay under $20/week, the actual on-demand list-price estimate is about $10.80/week.
+It currently collects 165 RSS/Atom feeds from 79 publishers, plus a one-off Common Crawl `CC-NEWS` backfill, and runs on one `t4g.medium` EC2 instance with managed S3, SQS, Glue, and CloudFront. The budget target is under $20/week; the on-demand list-price estimate is about $10.80/week.
 
 ## Reading guide
 
 For a 20-minute review, read in this order:
 
-1. [Architecture executive summary](docs/architecture.md#summary): general architecture and target objectives.
-2. [Architecture §4.1](docs/architecture.md#41-contract-artefacts): how the data model prevents errors happening between each worker.
-3. [Architecture §5.1](docs/architecture.md#51-reconciliation): how every layer is reconciled against the previous one.
+1. [Architecture summary](docs/architecture.md#summary): general architecture and target envelope.
+2. [Architecture §4.1](docs/architecture.md#41-contract-artefacts): how the data model and commit state machine prevent worker drift.
+3. [Architecture §5.1](docs/architecture.md#51-reconciliation): how each layer is checked against the previous one.
 4. [Architecture §10](docs/architecture.md#10-known-gaps-and-lessons): what does not work yet, and what I would change.
-5. [Decision log](docs/decision-log.md): the questions asked for the design and the alternatives that were rejected.
+5. [Decision log](docs/decision-log.md): the design questions and rejected alternatives.
+
+## Agentic development process
+
+1. Initial architecture design through a structured prompt and Q&A with an agent.
+2. Several rounds of adversarial review with separate agents to pressure-test failure modes and cut scope.
+3. Implementation planning with an agent, breaking the work into milestones and tasks in [`backlog/`](backlog/) using `MrLesk/Backlog.md`.
+4. For each milestone a supervisor agent delegates tasks sequentially to sub-agents. Sequential execution is slower than parallelising but cheaper (no coordination overhead, no merge conflicts to resolve).
+5. Between milestones I run live verification and inspect the data to check that the system stays on track. Feature branches and tagged releases allow review while the next milestone is in progress.
 
 ## Architecture
 
@@ -39,8 +47,9 @@ flowchart LR
 
 The workers, PostgreSQL, and FastAPI run as Docker Compose services on the EC2 instance in `eu-west-1`.
 
-## Using the API
+## Using the Search Engine: API and GUI
 
+### API
 The service is reachable over CloudFront HTTPS. The operator prints the URL with `make public-url` and issues API keys with `make admin` ([runbook](docs/runbooks/public-sharing.md)).
 
 ```bash
@@ -73,10 +82,19 @@ curl -fsS -H "Authorization: Bearer ${API_KEY}" \
 }
 ```
 
-Results never include article body text, because of the press publishers' right ([architecture D4](docs/architecture.md#d4-legal-posture-france-and-eu-not-legal-advice)). An agent that needs the full text must follow `url`. Add `debug=true` to see the score components (RRF, recency decay, source prior). `GET /v1/stats` returns freshness, volumes, queue depths, lake health, and reconciliation status.
+Results never include article body text, because of the press publishers' right ([architecture D4](docs/architecture.md#d4-legal-posture-france-and-eu-not-legal-advice)). An agent that needs the full text must follow `url`.
 
+Endpoints (all `/v1/*` routes require `Authorization: Bearer <key>` and enforce per-key rate limits returning `429` with `Retry-After`):
+
+- `GET /v1/search`: hybrid search (`q`, `lang`, `source`, `from`, `to`, `sort=relevance|date`, `recency_bias`, `limit` 1–50, `cursor`, `debug=true` for RRF/recency/prior score breakdown).
+- `GET /v1/articles/{id}`: fetch metadata for one `article_id`.
+- `GET /v1/stats`: freshness, volumes, queue depths, lake health, and reconciliation status.
+- `GET /healthz`: unauthenticated liveness check and version.
+
+### GUI
 The web UI is at `${PUBLIC_URL}/` behind HTTP Basic auth (`make ui-credentials`). It supports language, source, and date filters, sorting by relevance or date, and expanding collapsed wire copies.
 
+### Local
 To run everything locally without an AWS account: `make up && make dev`. This starts PostgreSQL + `pgvector`, `moto` for S3/SQS, a local Iceberg catalog, all workers, and the API/UI on `http://localhost:8000`.
 
 ## Design invariants
@@ -106,7 +124,7 @@ Retrieval is hybrid: PostgreSQL full-text search and `multilingual-e5-small` emb
 | Pipeline lag, last 24 hours | p95 < 2 min | — | **p50 124 s, p95 1,304 s** (go-live backlog) |
 | Reconciliation T1–T4 | no unresolved divergence | green | **T1 divergent every evaluated hour**, T2–T4 green |
 | DLQs | empty | empty | empty |
-| AWS spend | ≤ $20/week | $0.00 week-to-date | $0.97 week-to-date, $3.41 projected for 7 days |
+| AWS spend | ≤ $20/week | $0.00 | $0.97 week-to-date, $3.41 projected for 7 days |
 
 The latest column comes from [`/v1/stats`](docs/evidence/stats-2026-12-01T0635Z.json), Postgres queries on the node, and `make cost`. Latency is server-side: 40 distinct queries, each sent twice, from the node to the local API. The release column comes from `make smoke` and the M4/M5 verification tasks; its pipeline lag covers only the last hour. Spend is account-level, because the `project` cost-allocation tag is not active in AWS Billing yet. The unsubsidized run rate is about $10.80/week ([cost model](docs/architecture.md#8-cost-model)).
 
@@ -126,8 +144,8 @@ Details and planned fixes are in [architecture §10](docs/architecture.md#10-kno
 
 I put the depth in the data pipeline, because that is the role this targets. These were left out on purpose:
 
-- **Query understanding.** No date parsing ("yesterday"), entity recognition, spelling correction, or query rewriting. Agents pass `lang`, `source`, `from`, and `to` as explicit parameters. LLM rewriting was rejected for latency and cost ([decision log](docs/decision-log.md#rejected-alternatives)).
-- **Better ranking.** No BM25, no cross-encoder rerank, no learned ranking. Each has a trigger in [next steps](docs/architecture-next-steps.md#d12-retrieval-and-ranking).
+- **Query understanding.** No date parsing ("yesterday"), entity recognition, spelling correction, or LLM query rewriting. Agents pass `lang`, `source`, `from`, and `to` as explicit parameters; LLM rewriting was rejected for latency and cost ([decision log](docs/decision-log.md#rejected-alternatives)).
+- **Advanced ranking.** Tier 1 stops at hybrid Postgres FTS + `e5-small` RRF weighted by recency decay and source prior. BM25, cross-encoder reranking, and learned ranking are deferred with triggers in [next steps](docs/architecture-next-steps.md#d12-retrieval-and-ranking).
 - **Near-duplicates and stories.** Only exact wire copies collapse. Rewritten versions of the same wire story still appear as separate results.
 - **Content I cannot legally return or fetch.** No body text in responses, no paywalled pages, no JavaScript rendering.
 - **An MCP server.** Agents use the REST API.
@@ -149,7 +167,7 @@ I put the depth in the data pipeline, because that is the role this targets. The
 | Tier 2 (next, each item has a trigger) | Backfill workers in `us-east-1`, BM25, near-duplicate grouping, reranking, MCP server, managed auth | [`docs/architecture-next-steps.md`](docs/architecture-next-steps.md) |
 | Tier 3 (reference only) | Own crawler and frontier, licensed wires, Kafka, streaming Iceberg writers, Vespa or sharded OpenSearch | [`docs/architecture-production.md`](docs/architecture-production.md) |
 
-Also: [`docs/decision-log.md`](docs/decision-log.md), [`docs/runbooks/`](docs/runbooks/), [`CHANGELOG.md`](CHANGELOG.md), [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Also: [`docs/decision-log.md`](docs/decision-log.md), [`docs/runbooks/`](docs/runbooks/), [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Project structure
 

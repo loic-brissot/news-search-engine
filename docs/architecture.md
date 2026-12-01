@@ -121,7 +121,7 @@ The press publishers' neighbouring right (Directive 2019/790 art. 15, CPI L.218-
 
 ### D5 Polite collection and re-checks
 
-- **Policy**: The crawler identifies itself `NewsSearchEngineBot/0.1 (+repo URL; contact)`, caches `robots.txt` for 24h (`protego`), and never bypasses paywalls, logins, or JavaScript. Workers honour `Retry-After` on 429/503 responses and open a per-host circuit breaker for 1h after 5 consecutive failures.
+- **Policy**: The crawler identifies itself as `NewsSearchEngineBot/0.1 (+repo URL; contact)`, caches `robots.txt` for 24h (`protego`), and never bypasses paywalls, logins, or JavaScript. Workers honour `Retry-After` on 429/503 responses and open a per-host circuit breaker for 1h after 5 consecutive failures.
 - **Spacing**: request starts to one host are spaced by at least `max(Crawl-delay, 5 s)`.
   - The `article-fetcher` claims a start slot with one atomic conditional `UPDATE` (§4.1), so spacing holds across any number of fetcher tasks. This spaces request *starts* rather than guaranteeing that a slow fetch finishes before the next slot opens.
   - When a slot is busy, the fetcher re-sends the SQS message with `DelaySeconds = min(wait, 900)` and deletes the original. The new message starts with a fresh `ReceiveCount`, so deferrals never reach the DLQ.
@@ -447,7 +447,7 @@ Golden extraction fixtures under `tests/fixtures/extraction/<source_id>/` pair r
 | Body expires before serving window | Deploy check enforces `lake_bodies_retention_days >= serve_retention_days` | Deploy fails |
 | Hot host | Deferral cap → `host_budget_exceeded` | > 5% of fetches |
 | Unbounded control-plane state | Daily delete > 90 days | `ctl` > 2 GB |
-| Single node failure | EC2 auto-recovery, rebuild `serve.articles` from silver, restore `ctl` from S3 dump | Status check failed |
+| Single node failure | EC2 auto-recovery, rebuild `serve.articles` from silver, restore `ctl` from daily 03:05 UTC S3 dump (24h RPO: API keys, blocklist takedowns, and registry entries since the last dump must be re-applied) | Status check failed |
 | CPU credits (`t4g`) | Backfill capped at 1 vCPU, run off-peak | Credit balance < 30% / < 10% |
 | Dead feeds | Daily feed-health job disables after 7 days of 4xx | > 10% stale / > 25% |
 | Poison messages | Redrive after fix (runbook) | DLQ depth > 0 |
