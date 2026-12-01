@@ -1,8 +1,8 @@
 # Decision log
 
-History of the design decisions behind [architecture.md](architecture.md), and
-the alternatives that were rejected. Decision numbers (D1–D18) and section
-numbers refer to the current architecture document.
+History of the design decisions behind [architecture.md](architecture.md), and the alternatives that were rejected.
+
+Decision numbers (D1–D18) and section numbers refer to the current architecture document.
 
 ## Round 1 — Questionnaire (Q) and follow-up (R)
 

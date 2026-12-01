@@ -1,13 +1,10 @@
 # Architecture — Next steps (Tier 2)
 
-Status of everything here: `next step`, meaning the first change to make when a
-Tier 1 limit is hit. The Tier 1 design is in [architecture.md](architecture.md);
-Tier 3 is in [architecture-production.md](architecture-production.md). Sections
-use the decision numbers of the Tier 1 document. Each option lists the
-**trigger** that would justify building it.
+Status: `next step`, meaning the first change to make when a Tier 1 limit is hit.
 
-Tier 2 envelope: ~100k articles/day, 10–30M documents, 1–5k hosts, about
-$300–1,000/month.
+Sections use the decision numbers from the [decision-log.md](decision-log.md). Each option lists the **trigger** that would justify building it.
+
+Tier 2 envelope: ~100k articles/day, 10–30M documents, 1–5k hosts, about $300–1,000/month.
 
 ## D1 Region
 

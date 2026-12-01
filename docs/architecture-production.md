@@ -1,16 +1,15 @@
 # Architecture — Production candidates (Tier 3)
 
-Status of everything here: `production candidate`, meaning what we would run at
-production scale (millions of articles per day, billions of documents). The
-Tier 1 design is in [architecture.md](architecture.md); Tier 2 is in
-[architecture-next-steps.md](architecture-next-steps.md).
+Status: `production candidate`, millions of articles per day, billions of documents.
+
+Tier 2 envelope: 1M+ articles/day, 1B+ documents.
 
 ## Sources
 
 | Option | Pros | Cons |
 |---|---|---|
 | Own crawler: a seed of chosen hosts, a frontier inside them, a horizon of seen-but-not-crawled hosts; host-partitioned fetchers; PageRank over the link graph to promote horizon hosts | Full control of coverage and freshness; spam filtered by link authority | Months of work; concurrency sized with Little's Law (tens of thousands of connections) |
-| Licensed wires (AFP, Reuters, dpa) | Legally clean full text, high authority, no neighbouring-right limits on what is returned | Contracts and cost |
+| Licensed wires (AFP, Reuters, dpa), partnership with large news networks | Legally clean full text, high authority, no neighbouring-right limits on what is returned | Contracts and cost |
 | Freshlane / fastlane: fast-moving roots re-fetched every minute, on-demand recrawl | Minute-level freshness where it matters | Deliberate over-spend of the per-host budget |
 
 ## Ingestion and streaming

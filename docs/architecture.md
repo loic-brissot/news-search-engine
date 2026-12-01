@@ -1,6 +1,6 @@
 # Architecture — News Search Engine (Tier 1)
 
-> **Status: DRAFT v3.** This document describes only what is built (Tier 1). Tier 2: [architecture-next-steps.md](architecture-next-steps.md). Tier 3: [architecture-production.md](architecture-production.md). History and rejected alternatives: [decision-log.md](decision-log.md).
+History and rejected alternatives: [decision-log.md](decision-log.md).
 
 ## Summary
 
